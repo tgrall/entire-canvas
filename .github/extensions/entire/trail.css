@@ -109,7 +109,9 @@
 .trail-detail .trail-good { color: light-dark(#216e39, #7ee787); }
 .trail-remove { color: var(--true-color-red, #cf222e); }
 .trail-checks { border-top: 1px solid var(--trail-border); }
-.trail-checks summary { cursor: pointer; padding: 8px 12px; }
+.trail-checks summary { cursor: pointer; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; padding: 8px 12px; }
+.trail-checks summary::after { content: "\25be"; margin-inline-start: auto; }
+.trail-checks[open] summary::after { content: "\25b4"; }
 .trail-activity, .trail-findings, .trail-sessions { margin-top: 24px; }
 .trail-sessions { container-type: inline-size; }
 .trail-session-list { margin: 0; padding: 0; list-style: none; background: var(--trail-soft); }

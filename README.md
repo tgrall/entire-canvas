@@ -6,6 +6,8 @@ The header displays the Entire wordmark in black or white to match the Copilot t
 
 The unofficial Marvin loader follows the canvas theme and respects reduced-motion settings. To replace it, update `loader.mjs` and `loader.css` while keeping the `createLoader(message, { compact })` interface.
 
+On open changes, the merge-readiness card starts with the trail's snapshot and refreshes independently through Entire's read-only mergeability endpoint. Expand **Checks** when CI runs are available.
+
 ## Requirements and usage
 
 Install the [Entire CLI](https://docs.entire.io/installation) (0.12.0 or later) and Git. Enable Entire in the repository you want to explore. Reload Copilot extensions and open the **Entire** canvas. For local testing, the repository is temporarily hard-coded in `.github/extensions/entire/extension.mjs` at `TODO : HARD CODED PATH TGRALL`.
@@ -20,7 +22,9 @@ Drag the divider between the trail sidebar and change details to resize them. Wh
 
 Select the compact **Description** preview in the trail sidebar to read the full Markdown in the right pane. Markdown rendering uses the bundled [markdown-it](https://github.com/markdown-it/markdown-it) 15.0.3 browser build under the MIT license.
 
-The selected change's **Findings** section starts with **Open** findings, grouped from highest to lowest severity. Each card shows its Markdown details inline. Changing the filter reloads findings for the selected change; use **Refresh** to reload the current filter after a finding's status changes. More findings load 20 at a time and join their severity groups.
+The selected change's **Findings** section starts with **Open** findings, grouped from highest to lowest severity. Each card shows its Markdown details inline. Changing the filter reloads findings for the selected change. More findings load 20 at a time and join their severity groups.
+
+**Fix open findings** queues one Copilot prompt for all current open findings on the selected change, regardless of the visible filter or loaded pages. It asks for one commit per finding and resolution in Entire only after the fix is verified.
 
 **Fix me** queues a prompt in the current Copilot conversation: Address Entire finding `[id]` *"[description excerpt]"*, then mark it as resolved. The excerpt starts with the first 50 characters and adds `...` when truncated. If no description is available, the prompt uses just the ID. The button itself does not change the finding in Entire.
 

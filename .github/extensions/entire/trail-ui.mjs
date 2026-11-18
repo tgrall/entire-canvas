@@ -206,25 +206,35 @@ function mergeCard(change) {
     if (change.status === "merged" && change.base) heading.append(node("div", `Changes were merged into ${change.base}.`, "muted"));
     card.append(heading);
     if (merge?.conflict_status) card.append(gateRow("Branch", label(merge.conflict_status), merge.conflict_status === "clean"));
-    for (const gate of gates) {
-        const name = label(gate.gate_key || gate.gate_type) || "Merge gate";
-        const findingCount = Number.isFinite(gate.finding_count) ? `${gate.finding_count} findings` : "";
-        card.append(gateRow(name, [label(gate.status), gate.rationale, findingCount].filter(Boolean).join(" · "),
-            ["passed", "success"].includes(gate.status)));
-    }
-    if (checks.length) {
+    let hasChecksGate = false;
+    function checksRow(summary) {
+        if (!checks.length) return summary;
         const group = node("details", null, "trail-checks");
-        const passed = checks.filter(check => check.conclusion === "success").length;
-        group.append(node("summary", `Checks · ${passed} of ${checks.length} passed`));
+        const trigger = node("summary");
+        trigger.append(...summary.childNodes);
+        group.append(trigger);
         for (const check of checks) {
             const row = gateRow(check.name || "Check", label(check.conclusion || check.status), check.conclusion === "success");
             const external = link("Open check ↗", check.details_url);
             if (external) row.append(external);
             group.append(row);
         }
-        card.append(group);
-    } else if (merge?.checks?.availability) {
-        card.append(gateRow("Checks", label(merge.checks.availability), false));
+        return group;
+    }
+    for (const gate of gates) {
+        const name = label(gate.gate_key || gate.gate_type) || "Merge gate";
+        const findingCount = Number.isFinite(gate.finding_count) ? `${gate.finding_count} ${gate.finding_count === 1 ? "finding" : "findings"}` : "";
+        const row = gateRow(name, [label(gate.status), gate.rationale, findingCount].filter(Boolean).join(" · "),
+            ["passed", "success"].includes(gate.status));
+        if ((gate.gate_type || gate.gate_key) === "checks" && !hasChecksGate) {
+            hasChecksGate = true;
+            card.append(checksRow(row));
+        } else card.append(row);
+    }
+    if (!hasChecksGate && (checks.length || merge?.checks?.availability)) {
+        const passed = checks.filter(check => check.conclusion === "success").length;
+        card.append(checksRow(gateRow("Checks", checks.length ? `${passed} of ${checks.length} passed` :
+            label(merge.checks.availability), checks.length > 0 && passed === checks.length)));
     }
     return card;
 }
@@ -418,21 +428,13 @@ function findingTotals(title, output, change, get) {
     title.addEventListener("pointerleave", () => { hovered = false; hide(); });
     title.addEventListener("focus", () => { focused = true; show(); });
     title.addEventListener("blur", () => { focused = false; hide(); });
-    const stop = () => {
+    return () => {
         request?.abort();
         request = undefined;
     };
-    return {
-        reset() {
-            stop();
-            cached = undefined;
-            if (hovered || focused) show();
-        },
-        stop,
-    };
 }
 
-function renderFindings(target, change, jurisdiction, get, fixFinding) {
+function renderFindings(target, change, jurisdiction, get, fixFinding, fixOpenFindings) {
     const header = node("div", null, "trail-bar");
     const filter = node("details", null, "trail-findings-filter");
     const trigger = node("summary", null);
@@ -448,22 +450,29 @@ function renderFindings(target, change, jurisdiction, get, fixFinding) {
     const controls = node("div", null, "trail-findings-actions");
     const title = node("h3", "Findings");
     const totalLine = node("span", null, "muted trail-findings-totals");
-    const totals = findingTotals(title, totalLine, change, get);
-    let selectedStatus = "open";
-    const refresh = button("Refresh", () => {
-        select(selectedStatus);
-        totals.reset();
+    const stopTotals = findingTotals(title, totalLine, change, get);
+    const feedback = node("div", null, "muted trail-finding-feedback");
+    feedback.setAttribute("role", "status");
+    const fixOpen = button("Fix open findings", async () => {
+        fixOpen.disabled = true;
+        feedback.textContent = "Queuing prompt in Copilot…";
+        try {
+            await fixOpenFindings();
+            feedback.textContent = "Prompt queued in Copilot.";
+        } catch (error) {
+            feedback.textContent = error.message;
+            fixOpen.disabled = false;
+        }
     });
-    refresh.title = "Reload findings for the current filter";
+    fixOpen.title = "Queue a Copilot prompt for all open findings on this change";
     filter.append(trigger, menu);
-    controls.append(refresh, filter);
+    controls.append(fixOpen, filter);
     header.append(title, totalLine, controls);
-    target.append(header, results);
+    target.append(header, feedback, results);
 
     let stop;
     const options = new Map();
     function select(status) {
-        selectedStatus = status;
         stop?.();
         results.replaceChildren();
         trigger.setAttribute("aria-label", `Filter findings: ${label(status)}`);
@@ -571,10 +580,10 @@ function renderFindings(target, change, jurisdiction, get, fixFinding) {
             filter.open = false;
         }
     });
-    select(selectedStatus);
+    select("open");
     return () => {
         document.removeEventListener("pointerdown", dismissOutside);
-        totals.stop();
+        stopTotals();
         stop?.();
     };
 }
@@ -703,7 +712,7 @@ export function trailNumberField(number, open) {
     return form;
 }
 
-export function renderTrail(target, { detail, repository }, { get, back, fixFinding, openSession, initialChange, openTrail }) {
+export function renderTrail(target, { detail, repository }, { get, back, fixFinding, fixOpenFindings, openSession, initialChange, openTrail }) {
     const root = node("article", null, "trail-detail");
     const header = node("div", null, "trail-header");
     const crumbs = node("div", null, "trail-bar trail-crumbs");
@@ -791,11 +800,27 @@ export function renderTrail(target, { detail, repository }, { get, back, fixFind
         const sessions = node("section", null, "trail-sessions");
         const findings = node("section", null, "trail-findings");
         const reviews = reviewCards(change);
-        panel.replaceChildren(bar, branch, ...(reviews ? [reviews] : []), mergeCard(change), findings, sessions, activity);
-        const stopFindings = renderFindings(findings, change, detail.project?.jurisdiction, get, fixFinding);
+        const readiness = node("div");
+        readiness.append(mergeCard(change));
+        panel.replaceChildren(bar, branch, ...(reviews ? [reviews] : []), readiness, findings, sessions, activity);
+        const jurisdiction = detail.project?.jurisdiction;
+        const readinessRequest = new AbortController();
+        if (change.status === "open" && change.repositoryId && jurisdiction) {
+            get("change-mergeability", { id: change.number, repositoryId: change.repositoryId, jurisdiction },
+                { signal: readinessRequest.signal }).then(mergeability => {
+                if (!readinessRequest.signal.aborted) readiness.replaceChildren(mergeCard({ ...change, mergeability }));
+            }).catch(error => {
+                if (!readinessRequest.signal.aborted) {
+                    readiness.append(node("p", `Could not refresh merge readiness: ${error.message}`, "muted"));
+                }
+            });
+        }
+        const project = detail.project?.reference;
+        const stopFindings = renderFindings(findings, change, jurisdiction, get, fixFinding,
+            () => fixOpenFindings(`${project?.forge}/${project?.project}`, change));
         const stopSessions = renderChangeSessions(sessions, change, get, openSession);
         const stopActivity = renderActivity(activity, change, get);
-        stopChange = () => { stopFindings(); stopSessions(); stopActivity(); };
+        stopChange = () => { readinessRequest.abort(); stopFindings(); stopSessions(); stopActivity(); };
     }
     for (const [repo, entries] of groups) {
         const group = node("section");

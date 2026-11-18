@@ -82,6 +82,10 @@ async function get(path, params, options) {
 function fixFinding(id, description) {
     return get("fix-finding", { id, ...(description ? { description } : {}) }, { method: "POST", headers: { "X-Entire-Canvas-Action": "fix-finding" } });
 }
+function fixOpenFindings(project, change) {
+    return get("fix-open-findings", { project, repository: change.repository, id: change.number },
+        { method: "POST", headers: { "X-Entire-Canvas-Action": "fix-open-findings" } });
+}
 function message(text, cls = "notice") { content.append(el("div", text, cls)); }
 function button(text, fn, cls) { const b = el("button", text, cls); b.addEventListener("click", fn); return b; }
 function item(title, detail, fn) {
@@ -160,7 +164,7 @@ async function openTrail(number, initialChange) {
     try {
         const result = await get("trail", { id: number });
         if (current !== generation) return;
-        stopTrailPaging = renderTrail(content, result, { get, back, fixFinding, initialChange, openTrail,
+        stopTrailPaging = renderTrail(content, result, { get, back, fixFinding, fixOpenFindings, initialChange, openTrail,
             openSession: (id, change) => openHostedSession({ trail: number, change, params: {
                 id, repository: change.repository, repositoryId: change.repositoryId, jurisdiction: result.detail.project?.jurisdiction,
             } }),

@@ -1,7 +1,26 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { createExplorer, parseRemote } from "./explorer.mjs";
-import { queueFindingPrompt } from "./finding-prompt.mjs";
+import { queueFindingPrompt, queueOpenFindingsPrompt } from "./finding-prompt.mjs";
+
+test("Fix open findings queues one scoped prompt with separate commits and verified resolutions", async () => {
+    const sent = [];
+    const send = async message => sent.push(message);
+    const request = { method: "POST", headers: { "x-entire-canvas-action": "fix-open-findings" } };
+    const params = { project: "gh/windr-app", repository: "windr-next", id: "37" };
+    assert.equal((await queueOpenFindingsPrompt({ ...request, method: "GET" }, params, send)).status, 405);
+    assert.equal((await queueOpenFindingsPrompt({ ...request, headers: {} }, params, send)).status, 405);
+    for (const invalid of [{ project: "gh/foo\ninject" }, { repository: "../other" }, { id: "0" }]) {
+        assert.equal((await queueOpenFindingsPrompt(request, { ...params, ...invalid }, send)).status, 400);
+    }
+    assert.deepEqual(sent, []);
+    assert.deepEqual(await queueOpenFindingsPrompt(request, params, send), { status: 202, body: { queued: true } });
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].mode, "enqueue");
+    assert.match(sent[0].prompt, /Open Entire findings for change `windr-next\/37` in project `gh\/windr-app`, including every page/);
+    assert.match(sent[0].prompt, /Exclude stale, resolved, and dismissed findings/);
+    assert.match(sent[0].prompt, /own commit, verify the fix, and then mark that finding as resolved/);
+});
 
 test("Fix me queues only the requested finding prompt in Copilot", async () => {
     const sent = [];
@@ -31,6 +50,20 @@ test("recognizes only hosted Entire remotes", () => {
     assert.deepEqual(parseRemote("entire://host/et/team/widget/"), { project: "et/team", repo: "et/team/widget" });
     assert.equal(parseRemote("https://github.com/acme/widget.git"), null);
     assert.equal(parseRemote("entire://host/gh/-bad/widget"), null);
+});
+
+test("refreshes merge readiness for the selected change in its jurisdiction", async () => {
+    const calls = [];
+    const readiness = { mergeable: false, gates: [{ gate_type: "checks", status: "skipped" }] };
+    const explorer = createExplorer("/repo", async (command, args) => {
+        calls.push([command, ...args]);
+        return JSON.stringify(readiness);
+    }, "entire");
+    const params = { id: "37", repositoryId: "01KAB123450000000000000001", jurisdiction: "us" };
+    await assert.rejects(explorer.read("change-mergeability", { ...params, id: "37/checks" }), /Invalid change reference/);
+    assert.deepEqual(await explorer.read("change-mergeability", params), readiness);
+    assert.deepEqual(calls, [["entire", "api", "--jurisdiction", "us", "--method", "GET",
+        `/api/v1/repos/${params.repositoryId}/changes/37/mergeability`]]);
 });
 
 test("reads finding replies and a lifecycle note from the change's discussion", async () => {

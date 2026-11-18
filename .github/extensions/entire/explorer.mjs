@@ -71,6 +71,19 @@ export function createExplorer(repoPath, execute = run, cliPath) {
         return { repoPath, status, checkpoints, hosted: Boolean(hosted) };
     }
     async function read(route, params = {}) {
+        if (route === "change-mergeability") {
+            const { id, repositoryId, jurisdiction } = params;
+            if (!/^[1-9][0-9]*$/.test(id ?? "") || !entireId.test(repositoryId ?? "")) {
+                throw new Error("Invalid change reference.");
+            }
+            if (!/^[a-z][a-z0-9-]{0,31}$/.test(jurisdiction ?? "")) throw new Error("Invalid Entire jurisdiction.");
+            const path = `/api/v1/repos/${repositoryId}/changes/${id}/mergeability`;
+            const result = await json(["api", "--jurisdiction", jurisdiction, "--method", "GET", path], 45000);
+            if (typeof result?.mergeable !== "boolean" || !Array.isArray(result.gates)) {
+                throw new Error("Entire returned unrecognized merge readiness.");
+            }
+            return result;
+        }
         if (route === "hosted-session") {
             const { id, repository, repositoryId, jurisdiction } = params;
             if (typeof id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(id)

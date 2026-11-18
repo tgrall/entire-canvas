@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { joinSession, createCanvas, CanvasError } from "@github/copilot-sdk/extension";
 import { createExplorer } from "./explorer.mjs";
-import { queueFindingPrompt } from "./finding-prompt.mjs";
+import { queueFindingPrompt, queueOpenFindingsPrompt } from "./finding-prompt.mjs";
 
 const servers = new Map();
 // TODO : HARD CODED PATH TGRALL
@@ -32,10 +32,12 @@ async function startServer(repoPath, send) {
             return;
         }
         const route = url.pathname.slice(token.length + 2);
-        if (route === "fix-finding") {
+        if (route === "fix-finding" || route === "fix-open-findings") {
             res.setHeader("Content-Type", "application/json; charset=utf-8");
             try {
-                const { status, body } = await queueFindingPrompt(req, url.searchParams.get("id"), send, url.searchParams.get("description"));
+                const { status, body } = route === "fix-open-findings"
+                    ? await queueOpenFindingsPrompt(req, Object.fromEntries(url.searchParams), send)
+                    : await queueFindingPrompt(req, url.searchParams.get("id"), send, url.searchParams.get("description"));
                 res.writeHead(status).end(JSON.stringify(body));
             } catch {
                 res.writeHead(502).end(JSON.stringify({ error: "Copilot did not confirm that the prompt was queued. Check the conversation before retrying." }));
