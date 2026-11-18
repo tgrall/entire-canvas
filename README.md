@@ -1,0 +1,29 @@
+# Entire canvas
+
+A read-only Copilot canvas for browsing Entire checkpoints, local sessions, hosted trails and brain status. It uses the same Entire CLI primitives as [Entire for VS Code](https://github.com/entireio/entire-vscode), rather than accessing Entire's services directly.
+
+The header displays the Entire wordmark in black or white to match the Copilot theme.
+
+## Requirements and usage
+
+Install the [Entire CLI](https://docs.entire.io/installation) (0.12.0 or later) and Git. Enable Entire in the repository you want to explore. Reload Copilot extensions and open the **Entire** canvas. For local testing, the repository is temporarily hard-coded in `.github/extensions/entire/extension.mjs` at `TODO : HARD CODED PATH TGRALL`.
+
+Checkpoints show the current branch's latest 100 results and their CLI detail. Sessions are loaded only when requested, because `entire session list` can prune session state idle for more than seven days. Trails require an `entire://` origin and a saved Entire login. Brain status requires the Entire brain plugin. Errors, including a missing CLI or plugin, are displayed in the canvas.
+
+Switch between open, closed, and all trails in the **Trails** view. The list groups trails into collapsible phase sections, with counts that update as more trails load. Open a trail and select a change to see its branches, merge gates, CI checks, sessions, and activity. The **Sessions** section loads independently and shows each session's title, agent, model, and step count; it does not include the Insights token chart. The trail list and activity feed fetch 20 rows at a time as you scroll, with a **Load more** button for manual loading.
+
+Edit the trail number in the detail breadcrumb and press **Enter** to load that trail. Select a session in the trail detail to open it by ID in the **Sessions** tab. Use **Back to trail** to return to the same change, or **Open session in Entire** to view the full session on the site.
+
+Drag the divider between the trail sidebar and change details to resize them. When the divider has keyboard focus, use the left and right arrow keys to resize; double-click the divider to reset it. On narrow canvases the panes stack.
+
+Select the compact **Description** preview in the trail sidebar to read the full Markdown in the right pane. Markdown rendering uses the bundled [markdown-it](https://github.com/markdown-it/markdown-it) 15.0.3 browser build under the MIT license.
+
+The selected change's **Findings** section starts with **Open** findings, grouped from highest to lowest severity. Each card shows its Markdown details inline. Changing the filter reloads findings for the selected change; use **Refresh** to reload the current filter after a finding's status changes. More findings load 20 at a time and join their severity groups.
+
+**Fix me** queues a prompt in the current Copilot conversation: Address Entire finding `[id]` *"[description excerpt]"*, then mark it as resolved. The excerpt starts with the first 50 characters and adds `...` when truncated. If no description is available, the prompt uses just the ID. The button itself does not change the finding in Entire.
+
+Resolved, stale, and dismissed findings display their status in the top-right corner. Open findings have no badge. **View conversation** loads replies and any status note on demand. Conversations are read-only.
+
+Hover over or focus the **Findings** heading to see totals for the selected change. The totals load only on demand, independently of the visible findings list.
+
+The canvas never enables Entire or changes checkpoints. As in the VS Code extension, explaining a checkpoint may fetch missing checkpoint data from the configured checkpoint remote. Trail commands use the Entire CLI's authenticated network access.

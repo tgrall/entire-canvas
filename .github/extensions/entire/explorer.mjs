@@ -1,0 +1,174 @@
+import { execFile } from "node:child_process";
+import { access } from "node:fs/promises";
+import { constants } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute } from "node:path";
+import { promisify } from "node:util";
+
+const exec = promisify(execFile);
+const checkpointId = /^(?:[0-9a-f]{12}|[0-9A-HJKMNP-TV-Z]{26})$/i;
+const entireId = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+
+async function run(command, args, cwd, timeout = 30000) {
+    try {
+        const { stdout } = await exec(command, args, {
+            cwd, timeout, maxBuffer: 8 * 1024 * 1024,
+            env: { ...process.env, GIT_TERMINAL_PROMPT: "0", NO_COLOR: "1" },
+        });
+        return stdout;
+    } catch (error) {
+        throw new Error(`${command} ${args.join(" ")}: ${String(error.stderr || error.message).trim()}`);
+    }
+}
+
+async function locateEntire() {
+    for (const candidate of ["entire", `${homedir()}/.local/bin/entire`, "/opt/homebrew/bin/entire", "/usr/local/bin/entire"]) {
+        if (candidate === "entire") {
+            try { await exec("which", [candidate]); return candidate; } catch { continue; }
+        }
+        try { await access(candidate, constants.X_OK); return candidate; } catch { continue; }
+    }
+    throw new Error("Entire CLI not found. Install it and make it available on PATH.");
+}
+
+export function parseRemote(value) {
+    const match = /^entire:\/\/[^/\s]+\/(gh|et)\/([^/\s]+)\/([^/\s]+?)\/?$/.exec(value.trim());
+    if (!match) return null;
+    const [, forge, owner, rawRepo] = match;
+    const repo = rawRepo.replace(/\.git$/i, "");
+    if (!repo || !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(owner) || !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(repo)) return null;
+    return { project: `${forge}/${owner}`, repo: `${forge}/${owner}/${repo}` };
+}
+
+export function createExplorer(repoPath, execute = run, cliPath) {
+    if (!isAbsolute(repoPath)) throw new Error("Repository path must be absolute.");
+    let cli = cliPath;
+    async function entire(args, timeout) {
+        cli ??= await locateEntire();
+        return execute(cli, args, repoPath, timeout);
+    }
+    async function json(args, timeout) {
+        const output = await entire(args, timeout);
+        try { return JSON.parse(output); }
+        catch { throw new Error(`Entire returned invalid JSON for ${args.join(" ")}.`); }
+    }
+    async function remote() {
+        try { return parseRemote(await execute("git", ["remote", "get-url", "origin"], repoPath)); }
+        catch (error) {
+            if (/No such remote ['"]origin['"]/.test(error.message)) return null;
+            throw error;
+        }
+    }
+    async function overview() {
+        const [status, checkpoints, hosted] = await Promise.all([
+            json(["status", "--json"]),
+            json(["checkpoint", "explain", "--json", "--limit", "100", "--no-pager"], 90000),
+            remote(),
+        ]);
+        if (!status || typeof status.enabled !== "boolean" || !Array.isArray(checkpoints)) {
+            throw new Error("Entire returned an unrecognized status or checkpoint list.");
+        }
+        return { repoPath, status, checkpoints, hosted: Boolean(hosted) };
+    }
+    async function read(route, params = {}) {
+        if (route === "hosted-session") {
+            const { id, repository, repositoryId, jurisdiction } = params;
+            if (typeof id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(id)
+                || !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(repository ?? "") || !entireId.test(repositoryId ?? "")) {
+                throw new Error("Invalid hosted session reference.");
+            }
+            if (!/^[a-z][a-z0-9-]{0,31}$/.test(jurisdiction ?? "")) throw new Error("Invalid Entire jurisdiction.");
+            const hosted = await remote();
+            if (!hosted) throw new Error("Hosted sessions require an entire:// origin.");
+            const path = `/api/v1/repos/${repositoryId}/sessions/${id}`;
+            const result = await json(["api", "--jurisdiction", jurisdiction, "--method", "GET", path], 45000);
+            if (result?.sessionId !== id) throw new Error("Entire returned an unrecognized session.");
+            const { displayName, agent, model, stepCount, checkpointCount, startedAt, lastActivityAt } = result;
+            return { id, displayName, agent, model, stepCount, checkpointCount, startedAt, lastActivityAt,
+                url: `https://entire.com/${hosted.project}/${repository}/session/${id}` };
+        }
+        if (route === "finding-discussion") {
+            const { id, repositoryId, discussionId, jurisdiction } = params;
+            if (!/^[1-9][0-9]*$/.test(id ?? "") || !entireId.test(repositoryId ?? "") || !entireId.test(discussionId ?? "")) {
+                throw new Error("Invalid finding discussion reference.");
+            }
+            if (!/^[a-z][a-z0-9-]{0,31}$/.test(jurisdiction ?? "")) throw new Error("Invalid Entire jurisdiction.");
+            const path = `/api/v1/repos/${repositoryId}/changes/${id}/discussions/${discussionId}`;
+            const result = await json(["api", "--jurisdiction", jurisdiction, "--method", "GET", path], 45000);
+            if (result?.discussion?.id !== discussionId || !Array.isArray(result.messages)) {
+                throw new Error("Entire returned an unrecognized finding discussion.");
+            }
+            const finding = result.discussion.review_comment;
+            const statusNote = finding?.status_reason ? {
+                author: finding.status_actor_identity?.display_name || finding.status_actor_display_name,
+                body: finding.status_reason,
+                created_at: finding.status_changed_at,
+                status: finding.status,
+            } : null;
+            return { messages: result.messages, statusNote };
+        }
+        if (route === "overview") return overview();
+        if (route === "sessions") {
+            const sessions = await json(["session", "list", "--json"]);
+            if (!Array.isArray(sessions)) throw new Error("Entire returned an unrecognized session list.");
+            return sessions;
+        }
+        if (route === "checkpoint") {
+            if (!checkpointId.test(params.id ?? "")) throw new Error("Invalid checkpoint ID.");
+            const args = ["checkpoint", "explain", "--checkpoint", params.id, "--no-pager"];
+            const [metadata, text] = await Promise.all([json([...args, "--json"], 45000), entire(args, 45000)]);
+            return { metadata, text };
+        }
+        if (route === "brain") return json(["brain", "status", "--json"]);
+        if (["trails", "trail", "change-activity", "change-sessions", "change-findings", "finding-status-page"].includes(route)) {
+            const hosted = await remote();
+            if (!hosted) throw new Error("Trails require an entire:// origin.");
+            const page = params.pageToken;
+            if (page !== undefined && (!page || page.length > 4096 || /[\u0000-\u001f\u007f]/.test(page))) {
+                throw new Error("Invalid page token.");
+            }
+            const paging = ["--limit", "20", ...(page ? [`--page-token=${page}`] : [])];
+            if (route === "trails") {
+                const status = params.status ?? "open";
+                if (!["open", "closed", "all"].includes(status)) throw new Error("Invalid trail status.");
+                return json(["trail", "list", "--project", hosted.project, "--repo", hosted.repo,
+                    ...(status === "all" ? [] : ["--status", status]), "--json", ...paging], 45000);
+            }
+            if (!/^[1-9][0-9]*$/.test(params.id ?? "")) throw new Error("Invalid trail number.");
+            const args = ["--project", hosted.project, "--json"];
+            if (route === "trail") {
+                const detail = await json(["trail", "show", params.id, ...args], 45000);
+                if (detail?.number !== Number(params.id)) throw new Error("Entire returned an unrecognized trail.");
+                return { detail, repository: hosted.repo.split("/").at(-1) };
+            }
+            if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(params.repository ?? "")) throw new Error("Invalid change repository.");
+            if (route === "change-sessions") {
+                const result = await json(["trail", "sessions", `${params.repository}/${params.id}`, ...args], 45000);
+                if (!Array.isArray(result?.sessions)) throw new Error("Entire returned an unrecognized trail session list.");
+                return {
+                    items: result.sessions.map(({ sessionId, displayName, agent, model, stepCount }) => ({ sessionId, displayName, agent, model, stepCount })),
+                    incomplete: result.history_complete === false || Boolean(result.next_cursor),
+                };
+            }
+            if (route === "change-findings" || route === "finding-status-page") {
+                const statusOnly = route === "finding-status-page";
+                const filter = statusOnly ? "all" : params.status ?? "open";
+                if (!["open", "resolved", "stale", "dismissed", "all"].includes(filter)) throw new Error("Invalid findings filter.");
+                const status = filter === "all" ? "any" : filter === "stale" ? "open" : filter;
+                const freshness = filter === "open" ? "current" : filter === "stale" ? "stale" : "any";
+                const result = await json(["trail", "finding", "list", `${params.repository}/${params.id}`, ...args,
+                    "--status", status, "--freshness", freshness, "--limit", "20",
+                    ...(filter === "all" || filter === "dismissed" ? ["--include-dismissed"] : []),
+                    ...(page ? [`--cursor=${page}`] : [])], 45000);
+                if (!Array.isArray(result?.findings) || (result.has_more && !result.next_cursor)) {
+                    throw new Error("Entire returned an unrecognized findings page.");
+                }
+                const items = statusOnly ? result.findings.map(({ id, status, staleOutcome }) => ({ id, status, staleOutcome })) : result.findings;
+                return { items, nextPageToken: result.has_more ? result.next_cursor : undefined };
+            }
+            return json(["trail", "timeline", `${params.repository}/${params.id}`, ...args, ...paging], 45000);
+        }
+        throw new Error("Unknown request.");
+    }
+    return { read, overview };
+}

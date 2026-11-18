@@ -1,0 +1,204 @@
+import { strict as assert } from "node:assert";
+import { test } from "node:test";
+import { createExplorer, parseRemote } from "./explorer.mjs";
+import { queueFindingPrompt } from "./finding-prompt.mjs";
+
+test("Fix me queues only the requested finding prompt in Copilot", async () => {
+    const sent = [];
+    const send = async options => sent.push(options);
+    const request = { method: "POST", headers: { "x-entire-canvas-action": "fix-finding" } };
+    const id = "01KAB12345";
+    assert.equal((await queueFindingPrompt({ ...request, method: "GET" }, id, send)).status, 405);
+    assert.equal((await queueFindingPrompt({ ...request, headers: {} }, id, send)).status, 405);
+    assert.equal((await queueFindingPrompt(request, `${id}\n`, send)).status, 400);
+    assert.equal(sent.length, 0);
+    assert.equal((await queueFindingPrompt(request, id, send, " Missing\n input check ")).status, 202);
+    await queueFindingPrompt(request, id, send);
+    await queueFindingPrompt(request, id, send, "x".repeat(50));
+    await queueFindingPrompt(request, id, send, `${"x".repeat(49)}😀z`);
+    await queueFindingPrompt(request, id, send, '`TraceKind` and "aliases"');
+    assert.deepEqual(sent, [
+        { prompt: `Address Entire finding \`${id}\` *"Missing input check"*, then mark it as resolved.`, mode: "enqueue" },
+        { prompt: `Address Entire finding \`${id}\`, then mark it as resolved.`, mode: "enqueue" },
+        { prompt: `Address Entire finding \`${id}\` *"${"x".repeat(50)}"*, then mark it as resolved.`, mode: "enqueue" },
+        { prompt: `Address Entire finding \`${id}\` *"${"x".repeat(49)}😀..."*, then mark it as resolved.`, mode: "enqueue" },
+        { prompt: `Address Entire finding \`${id}\` *"\\\`TraceKind\\\` and \\"aliases\\""*, then mark it as resolved.`, mode: "enqueue" },
+    ]);
+});
+
+test("recognizes only hosted Entire remotes", () => {
+    assert.deepEqual(parseRemote("entire://host/gh/acme/widget.git"), { project: "gh/acme", repo: "gh/acme/widget" });
+    assert.deepEqual(parseRemote("entire://host/et/team/widget/"), { project: "et/team", repo: "et/team/widget" });
+    assert.equal(parseRemote("https://github.com/acme/widget.git"), null);
+    assert.equal(parseRemote("entire://host/gh/-bad/widget"), null);
+});
+
+test("reads finding replies and a lifecycle note from the change's discussion", async () => {
+    const repositoryId = "01KAB123450000000000000001";
+    const discussionId = "01KAB123450000000000000002";
+    const messages = [{ author: "reviewer", body: "Thanks!" }];
+    const calls = [];
+    const explorer = createExplorer("/repo", async (command, args) => {
+        calls.push([command, ...args]);
+        return JSON.stringify({ discussion: { id: discussionId, review_comment: {
+            status: "resolved", status_reason: "Fixed in the latest commit.",
+            status_actor_identity: { display_name: "Maintainer" },
+            status_changed_at: "2026-11-18T08:00:00Z",
+        } }, messages });
+    }, "entire");
+    const params = { id: "37", repositoryId, discussionId, jurisdiction: "us" };
+    await assert.rejects(explorer.read("finding-discussion", { ...params, discussionId: "../other" }), /Invalid finding discussion reference/);
+    await assert.rejects(explorer.read("finding-discussion", { ...params, jurisdiction: "--wrong" }), /Invalid Entire jurisdiction/);
+    assert.deepEqual(await explorer.read("finding-discussion", params), {
+        messages, statusNote: { author: "Maintainer", body: "Fixed in the latest commit.",
+            created_at: "2026-11-18T08:00:00Z", status: "resolved" },
+    });
+    assert.deepEqual(calls, [["entire", "api", "--jurisdiction", "us", "--method", "GET",
+        `/api/v1/repos/${repositoryId}/changes/37/discussions/${discussionId}`]]);
+});
+
+function fixture(remote = "entire://host/gh/acme/widget") {
+    const calls = [];
+    const execute = async (command, args) => {
+        calls.push([command, ...args]);
+        if (command === "git") return remote;
+        if (args[0] === "status") return '{"enabled":true}';
+        if (args[0] === "session") return '[{"session_id":"session-1"}]';
+        if (args[0] === "checkpoint") return args.includes("--checkpoint") ? (args.includes("--json") ? '{"checkpoint_id":"abcdef123456"}' : "Transcript") : '[]';
+        if (args[0] === "trail") {
+            if (args[1] === "finding") return '{"findings":[{"id":"finding-1"}],"has_more":true,"next_cursor":"next"}';
+            return args[1] === "show" ? '{"number":28,"changes":[]}' : '{"items":[]}';
+        }
+        throw new Error("unexpected command");
+    };
+    return { explorer: createExplorer("/repo", execute, "entire"), calls };
+}
+
+test("overview does not load sessions or trails", async () => {
+    const { explorer, calls } = fixture();
+    const result = await explorer.overview();
+    assert.equal(result.hosted, true);
+    assert.deepEqual(result.checkpoints, []);
+    assert.equal(calls.some(call => call[1] === "session" || call[1] === "trail"), false);
+});
+
+test("loads checkpoint detail and rejects untrusted identifiers", async () => {
+    const { explorer, calls } = fixture();
+    assert.deepEqual(await explorer.read("checkpoint", { id: "abcdef123456" }), {
+        metadata: { checkpoint_id: "abcdef123456" }, text: "Transcript",
+    });
+    await assert.rejects(explorer.read("checkpoint", { id: "--generate" }), /Invalid checkpoint ID/);
+    await assert.rejects(explorer.read("trail", { id: "--help" }), /Invalid trail number/);
+    assert.equal(calls.some(call => call.includes("--generate") || call.includes("--help")), false);
+});
+
+test("sessions and hosted trails are explicitly requested", async () => {
+    const { explorer, calls } = fixture();
+    assert.deepEqual(await explorer.read("sessions"), [{ session_id: "session-1" }]);
+    await explorer.read("trails");
+    assert.ok(calls.some(call => call.join(" ").includes("trail list --project gh/acme --repo gh/acme/widget")));
+    const local = fixture("https://github.com/acme/widget");
+    await assert.rejects(local.explorer.read("trails"), /entire:\/\/ origin/);
+    assert.equal(local.calls.some(call => call[1] === "trail"), false);
+});
+
+test("reports invalid JSON and rejects relative paths", async () => {
+    assert.throws(() => createExplorer("."), /absolute/);
+    const explorer = createExplorer("/repo", async () => "not json", "entire");
+    await assert.rejects(explorer.read("sessions"), /invalid JSON/);
+});
+
+test("change sessions are read from the selected change and expose only list metadata", async () => {
+    const calls = [];
+    const session = { sessionId: "session-37", displayName: "Fix login", agent: "Copilot CLI", model: "auto", stepCount: 1 };
+    const explorer = createExplorer("/repo", async (command, args) => {
+        if (command === "git") return "entire://host/gh/acme/widget";
+        calls.push(args);
+        return JSON.stringify({ sessions: [{ ...session, prompt: "Not list metadata" }], history_complete: false });
+    }, "entire");
+    const params = { repository: "another-repo", id: "37" };
+    await assert.rejects(explorer.read("change-sessions", { ...params, id: "bad" }), /Invalid trail number/);
+    assert.deepEqual(await explorer.read("change-sessions", params), { items: [session], incomplete: true });
+    assert.deepEqual(calls, [["trail", "sessions", "another-repo/37", "--project", "gh/acme", "--json"]]);
+});
+
+test("hosted session lookup uses the selected repository and validates the returned session ID", async () => {
+    const id = "7dfc230d-58c8-4fc1-93f8-5758e788409f";
+    const repositoryId = "01KAB123450000000000000001";
+    const calls = [];
+    let responseId = id;
+    const explorer = createExplorer("/repo", async (command, args) => {
+        if (command === "git") return "entire://host/gh/acme/widget";
+        calls.push(args);
+        return JSON.stringify({ sessionId: responseId, displayName: "Fix login", prompt: "Not display metadata" });
+    }, "entire");
+    const params = { id, repositoryId, repository: "another-repo", jurisdiction: "us" };
+    await assert.rejects(explorer.read("hosted-session", { ...params, id: "../session" }), /Invalid hosted session reference/);
+    const detail = await explorer.read("hosted-session", params);
+    assert.deepEqual(calls, [["api", "--jurisdiction", "us", "--method", "GET", `/api/v1/repos/${repositoryId}/sessions/${id}`]]);
+    assert.equal(detail.id, id);
+    assert.equal(detail.url, `https://entire.com/gh/acme/another-repo/session/${id}`);
+    assert.equal(Object.hasOwn(detail, "prompt"), false);
+    responseId = "different-session";
+    await assert.rejects(explorer.read("hosted-session", params), /unrecognized session/);
+});
+
+test("trail detail and paginated change activity are read independently", async () => {
+    const { explorer, calls } = fixture();
+    assert.deepEqual(await explorer.read("trail", { id: "28" }), {
+        detail: { number: 28, changes: [] }, repository: "widget",
+    });
+    assert.equal(calls.some(call => call[2] === "timeline"), false);
+    await explorer.read("change-activity", { id: "12", repository: "other-repo", pageToken: "page=2" });
+    assert.deepEqual(calls.at(-1), ["entire", "trail", "timeline", "other-repo/12", "--project", "gh/acme", "--json", "--limit", "20", "--page-token=page=2"]);
+    await assert.rejects(explorer.read("change-activity", { id: "12", repository: "--repo" }), /Invalid change repository/);
+});
+
+test("closed and all trail filters use the matching CLI arguments", async () => {
+    const { explorer, calls } = fixture();
+    await explorer.read("trails", { status: "closed" });
+    assert.equal(calls.at(-1).at(calls.at(-1).indexOf("--status") + 1), "closed");
+    await explorer.read("trails", { status: "all" });
+    assert.equal(calls.at(-1).includes("--status"), false);
+    await explorer.read("trails", { status: "closed", pageToken: "page=2" });
+    assert.deepEqual(calls.at(-1).slice(-6), ["--status", "closed", "--json", "--limit", "20", "--page-token=page=2"]);
+    await assert.rejects(explorer.read("trails", { pageToken: "\n" }), /Invalid page token/);
+    await assert.rejects(explorer.read("trails", { status: "unknown" }), /Invalid trail status/);
+});
+
+test("change findings use lifecycle and freshness filters and retain the cursor", async () => {
+    const { explorer, calls } = fixture();
+    const change = { id: "12", repository: "widget", pageToken: "first" };
+    for (const [status, lifecycle, freshness, includeDismissed] of [
+        ["open", "open", "current", false],
+        ["resolved", "resolved", "any", false],
+        ["stale", "open", "stale", false],
+        ["dismissed", "dismissed", "any", true],
+        ["all", "any", "any", true],
+    ]) {
+        assert.deepEqual(await explorer.read("change-findings", { ...change, status }), {
+            items: [{ id: "finding-1" }], nextPageToken: "next",
+        });
+
+        assert.deepEqual(calls.at(-1), ["entire", "trail", "finding", "list", "widget/12", "--project", "gh/acme", "--json",
+            "--status", lifecycle, "--freshness", freshness, "--limit", "20",
+            ...(includeDismissed ? ["--include-dismissed"] : []), "--cursor=first"]);
+    }
+    await assert.rejects(explorer.read("change-findings", { ...change, status: "unknown" }), /Invalid findings filter/);
+});
+
+test("finding status pages include all lifecycles without returning finding text", async () => {
+    let args;
+    const explorer = createExplorer("/repo", async (command, input) => {
+        if (command === "git") return "entire://host/gh/acme/widget";
+        args = input;
+        return JSON.stringify({
+            findings: [{ id: "finding-1", status: "open", staleOutcome: "stale", body: "Large finding body" }],
+            has_more: true, next_cursor: "second",
+        });
+    }, "entire");
+    assert.deepEqual(await explorer.read("finding-status-page", { id: "12", repository: "widget", pageToken: "first" }), {
+        items: [{ id: "finding-1", status: "open", staleOutcome: "stale" }], nextPageToken: "second",
+    });
+    assert.deepEqual(args.slice(7), ["--status", "any", "--freshness", "any", "--limit", "20", "--include-dismissed", "--cursor=first"]);
+});
