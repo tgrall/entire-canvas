@@ -169,6 +169,32 @@ test("change sessions are read from the selected change and expose only list met
     assert.deepEqual(calls, [["trail", "sessions", "another-repo/37", "--project", "gh/acme", "--json"]]);
 });
 
+test("hosted sessions apply filters before pagination and return display metadata only", async () => {
+    const calls = [];
+    const id = "01KAB123450000000000000001";
+    const explorer = createExplorer("/repo", async (command, args) => {
+        if (command === "git") return "entire://host/gh/acme/widget";
+        calls.push(args);
+        if (args.includes("--to")) return JSON.stringify({ id, jurisdiction: "eu" });
+        return JSON.stringify({
+            sessions: [{ sessionId: "session-1", displayName: "Fix login", prompt: "Not list metadata", checkpointCount: 2 }],
+            facets: { agents: ["Copilot"] }, next_cursor: "another-page",
+        });
+    }, "entire");
+    await assert.rejects(explorer.read("hosted-sessions", { isReview: "yes" }), /Invalid session filter/);
+    const result = await explorer.read("hosted-sessions", { branch: "feature/a", agent: "Copilot", isReview: "false", cursor: "a+b" });
+    assert.deepEqual(calls, [
+        ["api", "--to", "core", "/api/v1/repos/{repo_id}"],
+        ["api", "--jurisdiction", "eu", `/api/v1/repos/${id}/sessions?scope=all&limit=30&includeFacets=true&branch=feature%2Fa&agent=Copilot&isReview=false&cursor=a%2Bb`],
+    ]);
+    assert.equal(result.repositoryId, id);
+    assert.equal(result.repository, "widget");
+    assert.equal(result.cursor, "another-page");
+    assert.equal(result.items[0].checkpointCount, 2);
+    assert.equal("prompt" in result.items[0], false);
+    assert.deepEqual(result.facets.agents, ["Copilot"]);
+});
+
 test("hosted session lookup uses the selected repository and validates the returned session ID", async () => {
     const id = "7dfc230d-58c8-4fc1-93f8-5758e788409f";
     const repositoryId = "01KAB123450000000000000001";

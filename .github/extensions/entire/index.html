@@ -6,6 +6,7 @@
 <title>Entire</title>
 <link rel="stylesheet" href="./trail.css">
 <link rel="stylesheet" href="./loader.css">
+<link rel="stylesheet" href="./sessions.css">
 <style>
 :root { --status-bar-color: var(--background-color-default, light-dark(#fff, #161b22)); color-scheme: light dark; --entire-black-display: block; --entire-white-display: none; }
 @media (prefers-color-scheme: dark) {
@@ -26,7 +27,8 @@ h1 { margin: 0 0 6px; } h2 { font-size: 16px; margin: 0 0 12px; }
 nav { display: flex; gap: 4px; overflow-x: auto; margin: 14px -4px 0; }
 button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--border-color-default, #d0d7de); border-radius: 6px; cursor: pointer; padding: 6px 10px; }
 button:hover, button:focus-visible { background: var(--true-color-blue-muted, #ddf4ff); color: var(--text-color-default, #24292f); }
-nav button { border-color: transparent; white-space: nowrap; }
+nav button { display: inline-flex; align-items: center; gap: 6px; border-color: transparent; white-space: nowrap; }
+nav svg { flex: none; }
 nav button[aria-selected="true"] { border-color: var(--border-color-default, #d0d7de); font-weight: 600; }
 main { padding: 18px 20px; } .notice { margin: 0 0 14px; padding: 10px; border: 1px solid var(--border-color-default, #d0d7de); border-radius: 6px; }
 .error { color: var(--true-color-red, #cf222e); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -50,25 +52,75 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--font-
     <button id="refresh" aria-label="Refresh">Refresh</button>
   </div>
   <div id="status" class="muted" role="status"></div>
+  <!--
+  Tab icons from Lucide 1.14.0, used by the Entire repository sidebar and Checkpoints filter.
+  ISC License
+  Copyright (c) 2026 Lucide Icons and Contributors
+
+  Permission to use, copy, modify, and/or distribute this software for any
+  purpose with or without fee is hereby granted, provided that the above
+  copyright notice and this permission notice appear in all copies.
+
+  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+  -->
   <nav aria-label="Entire views">
-    <button data-tab="checkpoints" aria-selected="true">Checkpoints</button>
-    <button data-tab="sessions" aria-selected="false">Sessions</button>
-    <button data-tab="trails" aria-selected="false">Trails</button>
-    <button data-tab="brain" aria-selected="false">Brain</button>
+    <button data-tab="checkpoints" aria-selected="true">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"/>
+        <line x1="3" x2="9" y1="12" y2="12"/>
+        <line x1="15" x2="21" y1="12" y2="12"/>
+      </svg>Checkpoints
+    </button>
+    <button data-tab="sessions" aria-selected="false">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/>
+        <path d="M8 12h.01M12 12h.01M16 12h.01"/>
+      </svg>Sessions
+    </button>
+    <button data-tab="trails" aria-selected="false">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="6" cy="19" r="3"/>
+        <path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/>
+        <circle cx="18" cy="5" r="3"/>
+      </svg>Trails
+    </button>
+    <button data-tab="brain" aria-selected="false">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 18V5"/>
+        <path d="M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4"/>
+        <path d="M17.598 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.598 1.5"/>
+        <path d="M17.997 5.125a4 4 0 0 1 2.526 5.77"/>
+        <path d="M18 18a4 4 0 0 0 2-7.464"/>
+        <path d="M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517"/>
+        <path d="M6 18a4 4 0 0 1-2-7.464"/>
+        <path d="M6.003 5.125a4 4 0 0 0-2.526 5.77"/>
+      </svg>Brain
+    </button>
   </nav>
 </header>
 <main id="content" aria-live="polite"></main>
 <script type="module">
 import { renderTrail, renderTrailList, trailNumberField } from "./trail-ui.mjs";
 import { createLoader } from "./loader.mjs";
+import { renderSessions } from "./sessions-ui.mjs";
 const content = document.querySelector("#content");
 const repo = document.querySelector("#repository");
 const status = document.querySelector("#status");
 let overview, tab = "checkpoints", generation = 0;
 let trailStatus = "open", activeTrail, stopTrailPaging, hostedSession;
-function clearTrailPaging() {
+let stopSessionPaging;
+const sessionFilters = {};
+function stopPaging() {
     stopTrailPaging?.();
     stopTrailPaging = undefined;
+    stopSessionPaging?.();
+    stopSessionPaging = undefined;
 }
 const el = (tag, text, cls) => { const node = document.createElement(tag); if (text != null) node.textContent = text; if (cls) node.className = cls; return node; };
 async function get(path, params, options) {
@@ -114,11 +166,13 @@ function selectTab(next) {
     for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
 }
 async function openHostedSession(selection) {
-    clearTrailPaging();
+    stopPaging();
     hostedSession = selection;
     selectTab("sessions");
     const current = ++generation;
-    const back = button("← Back to trail", () => openTrail(selection.trail, selection.change), "back");
+    const back = selection.trail
+        ? button("← Back to trail", () => openTrail(selection.trail, selection.change), "back")
+        : button("← All sessions", () => show("sessions"), "back");
     const heading = el("h2", "Session");
     heading.tabIndex = -1;
     content.replaceChildren(back, heading, createLoader("Loading session"));
@@ -150,7 +204,7 @@ async function openHostedSession(selection) {
     }
 }
 async function openTrail(number, initialChange) {
-    clearTrailPaging();
+    stopPaging();
     hostedSession = undefined;
     selectTab("trails");
     activeTrail = number;
@@ -182,8 +236,8 @@ function checkpointRows(rows) {
     if (!valid.length) return message("No checkpoints found on this branch.");
     for (const row of valid) item(row.message || row.checkpoint_id, [row.checkpoint_id, row.agent, row.date].filter(Boolean).join(" · "), () => detail(row.checkpoint_id, "checkpoint", { id: row.checkpoint_id }));
 }
-async function show(next) {
-    clearTrailPaging();
+async function show(next, localSessions = false) {
+    stopPaging();
     selectTab(next);
     activeTrail = undefined;
     hostedSession = undefined;
@@ -196,6 +250,16 @@ async function show(next) {
         return;
     }
     if (tab === "sessions") {
+        if (overview.hosted && !localSessions) {
+            stopSessionPaging = renderSessions(content, {
+                get, filters: sessionFilters,
+                openSession: params => openHostedSession({ params }),
+                openLocal: () => show("sessions", true),
+            });
+            return;
+        }
+        const back = () => button("← All sessions", () => show("sessions"), "back");
+        if (overview.hosted) content.append(back());
         message("Loading sessions may remove Entire session state idle for more than seven days.");
         content.append(button("Load sessions", async () => {
             content.replaceChildren(createLoader("Loading sessions"));
@@ -203,16 +267,17 @@ async function show(next) {
                 const rows = await get("sessions");
                 if (current !== generation) return;
                 content.replaceChildren();
+                if (overview.hosted) content.append(back());
                 if (!rows.length) return message("No local sessions found.");
                 for (const row of rows) {
                     if (!row || !row.session_id) continue;
                     item(row.last_prompt || row.session_id, [row.status, row.agent, row.last_active].filter(Boolean).join(" · "), () => {
                         ++generation;
-                        content.replaceChildren(button("← Back", () => show("sessions"), "back"), el("h2", row.last_prompt || row.session_id), el("pre", display(row)), el("h2", "Checkpoints"));
+                        content.replaceChildren(button("← Back", () => show("sessions", true), "back"), el("h2", row.last_prompt || row.session_id), el("pre", display(row)), el("h2", "Checkpoints"));
                         checkpointRows(overview.checkpoints.filter(cp => cp.session_id === row.session_id || (Array.isArray(cp.session_ids) && cp.session_ids.includes(row.session_id))));
                     });
                 }
-            } catch (error) { if (current === generation) { content.replaceChildren(); message(error.message, "error"); } }
+            } catch (error) { if (current === generation) { content.replaceChildren(); if (overview.hosted) content.append(back()); message(error.message, "error"); } }
         }));
         return;
     }
@@ -233,7 +298,7 @@ async function show(next) {
     } catch (error) { if (current === generation) { content.replaceChildren(); message(error.message, "error"); } }
 }
 async function refresh() {
-    clearTrailPaging();
+    stopPaging();
     const current = ++generation;
     content.replaceChildren(createLoader());
     try {

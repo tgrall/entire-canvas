@@ -16,7 +16,9 @@ The trail-wide **Timeline** in the left pane below the changes shows description
 
 Install the [Entire CLI](https://docs.entire.io/installation) (0.12.0 or later) and Git. Enable Entire in the repository you want to explore. Reload Copilot extensions and open the **Entire** canvas. For local testing, the repository is temporarily hard-coded in `.github/extensions/entire/extension.mjs` at `TODO : HARD CODED PATH TGRALL`.
 
-Checkpoints show the current branch's latest 100 results and their CLI detail. Sessions are loaded only when requested, because `entire session list` can prune session state idle for more than seven days. Trails require an `entire://` origin and a saved Entire login. Brain status requires the Entire brain plugin. Errors, including a missing CLI or plugin, are displayed in the canvas.
+Checkpoints show the current branch's latest 100 results and their CLI detail. Trails and hosted sessions require an `entire://` origin and a saved Entire login. Brain status requires the Entire brain plugin. Errors, including a missing CLI or plugin, are displayed in the canvas.
+
+The **Sessions** tab groups hosted sessions by their last activity date (UTC) and shows each session's author avatar, agent, model, and checkpoint count when available. Filter by branch, author, agent, model, or review sessions, and use **Load more** for older results. **Local sessions** still requires an explicit load, because `entire session list` can prune session state idle for more than seven days.
 
 Switch between open, closed, and all trails in the **Trails** view. The list groups trails into collapsible phase sections, with counts that update as more trails load. Open a trail and select a change to see its branches, merge gates, CI checks, sessions, and activity. The **Sessions** section loads independently and shows each session's title, agent, model, and step count; it does not include the Insights token chart. The trail list and activity feed fetch 20 rows at a time as you scroll, with a **Load more** button for manual loading.
 

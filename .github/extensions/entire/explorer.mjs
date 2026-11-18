@@ -130,6 +130,37 @@ export function createExplorer(repoPath, execute = run, cliPath) {
             }
             return { ...result, ready_for_review: change.ready_for_review };
         }
+        if (route === "hosted-sessions") {
+            const query = new URLSearchParams({ scope: "all", limit: "30", includeFacets: "true" });
+            for (const key of ["branch", "authorFacet", "agent", "model", "isReview", "cursor"]) {
+                const value = params[key];
+                if (value === undefined) continue;
+                if (typeof value !== "string" || !value || value.length > (key === "cursor" ? 4096 : 512)
+                    || /[\u0000-\u001f\u007f]/.test(value)
+                    || (key === "isReview" && !["true", "false"].includes(value))) {
+                    throw new Error("Invalid session filter or page cursor.");
+                }
+                query.set(key, value);
+            }
+            const hosted = await remote();
+            if (!hosted) throw new Error("Hosted sessions require an entire:// origin.");
+            const info = await json(["api", "--to", "core", "/api/v1/repos/{repo_id}"], 45000);
+            if (!entireId.test(info?.id ?? "") || !/^[a-z][a-z0-9-]{0,31}$/.test(info?.jurisdiction ?? "")) {
+                throw new Error("Entire returned an unrecognized session repository.");
+            }
+            const result = await json(["api", "--jurisdiction", info.jurisdiction,
+                `/api/v1/repos/${info.id}/sessions?${query}`], 45000);
+            if (!Array.isArray(result?.sessions) || (result.next_cursor != null && typeof result.next_cursor !== "string")) {
+                throw new Error("Entire returned an unrecognized session page.");
+            }
+            if (result.app_has_access === false) throw new Error("Entire does not have access to this repository’s sessions.");
+            const items = result.sessions.map(({ sessionId, displayName, customName, agent, model, checkpointCount,
+                lastActivityAt, startedAt, firstCommitAuthorUsername, firstCommitAuthorAvatarUrl }) =>
+                ({ sessionId, displayName, customName, agent, model, checkpointCount, lastActivityAt, startedAt,
+                    firstCommitAuthorUsername, firstCommitAuthorAvatarUrl }));
+            return { items, facets: result.facets, cursor: result.next_cursor || undefined, incomplete: result.history_complete === false,
+                repository: hosted.repo.split("/").at(-1), repositoryId: info.id, jurisdiction: info.jurisdiction };
+        }
         if (route === "hosted-session") {
             const { id, repository, repositoryId, jurisdiction } = params;
             if (typeof id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(id)

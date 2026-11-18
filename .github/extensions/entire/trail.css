@@ -13,7 +13,17 @@
 .trail-bar, .trail-meta, .trail-branch { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .trail-bar { justify-content: space-between; margin-bottom: 12px; }
 .trail-bar h2 { margin: 0; }
-.trail-bar select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--border-color-default, #d0d7de); border-radius: 6px; padding: 5px 8px; }
+.trail-status-filter { position: relative; flex: none; }
+.trail-status-trigger { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 10px; border: 1px solid var(--trail-border); border-radius: 9px; cursor: pointer; list-style: none; }
+.trail-status-trigger::-webkit-details-marker { display: none; }
+.trail-status-trigger::after { content: ""; width: 6px; height: 6px; border: solid var(--text-color-muted, #656d76); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.trail-status-filter[open] .trail-status-trigger, .trail-status-trigger:hover { background: var(--trail-soft); }
+.trail-status-trigger:focus-visible { outline: 2px solid var(--color-focus-outline, #0969da); outline-offset: 2px; }
+.trail-status-menu { position: absolute; z-index: 2; inset: calc(100% + 4px) 0 auto auto; min-width: 152px; padding: 4px; background: var(--background-color-default, Canvas); border: 1px solid var(--trail-border); border-radius: 12px; box-shadow: 0 4px 12px #0002; }
+.trail-status-option { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; border-radius: 8px; text-align: left; }
+.trail-status-option[aria-pressed="true"] { background: var(--true-color-blue, #0969da); color: var(--color-white, #fff); }
+.trail-status-check { width: 14px; visibility: hidden; }
+.trail-status-option[aria-pressed="true"] .trail-status-check { visibility: visible; }
 .trail-link { color: var(--trail-blue); text-underline-offset: 3px; font-size: 12px; }
 .trail-card { border: 1px solid var(--trail-border); border-radius: 12px; }
 .trail-memory + .trail-memory { border-top: 1px solid var(--trail-border); }

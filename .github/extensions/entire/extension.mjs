@@ -18,6 +18,8 @@ const assets = new Map(await Promise.all([
     ["finding-link.mjs", "finding-link.mjs", "text/javascript"],
     ["timeline.mjs", "timeline.mjs", "text/javascript"],
     ["trail.css", "trail.css", "text/css"],
+    ["sessions-ui.mjs", "sessions-ui.mjs", "text/javascript"],
+    ["sessions.css", "sessions.css", "text/css"],
     ["loader.mjs", "loader.mjs", "text/javascript"],
     ["loader.css", "loader.css", "text/css"],
     ["markdown.mjs", "markdown.mjs", "text/javascript"],
@@ -75,40 +77,43 @@ async function startServer(repoPath, send) {
     return { server, explorer, url: `http://127.0.0.1:${server.address().port}/${token}/` };
 }
 
-const session = await joinSession({
-    canvases: [createCanvas({
-        id: "entire",
-        displayName: "Entire",
-        description: "Browse Entire checkpoints, sessions, trails, and brain status for a repository.",
-        inputSchema: {
-            type: "object",
-            properties: {},
-            additionalProperties: false,
-        },
-        actions: [{
-            name: "refresh",
-            description: "Read the repository status and checkpoints.",
-            inputSchema: { type: "object", properties: {}, additionalProperties: false },
-            handler: async ({ instanceId }) => {
-                const entry = servers.get(instanceId);
-                if (!entry) throw new CanvasError("not_open", "The Entire canvas is not open.");
-                return entry.explorer.overview();
-            },
-        }],
-        open: async ({ instanceId }) => {
-            let entry = servers.get(instanceId);
-            if (!entry) {
-                entry = await startServer(defaultRepoPath, options => session.send(options));
-                servers.set(instanceId, entry);
-            }
-            return { title: "Entire", url: entry.url };
-        },
-        onClose: async ({ instanceId }) => {
+const canvas = createCanvas({
+    id: "entire",
+    displayName: "Entire",
+    description: "Browse Entire checkpoints, sessions, trails, and brain status for a repository.",
+    inputSchema: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+    },
+    actions: [{
+        name: "refresh",
+        description: "Read the repository status and checkpoints.",
+        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+        handler: async ({ instanceId }) => {
             const entry = servers.get(instanceId);
-            if (entry) {
-                servers.delete(instanceId);
-                await new Promise((resolve, reject) => entry.server.close((error) => error ? reject(error) : resolve()));
-            }
+            if (!entry) throw new CanvasError("not_open", "The Entire canvas is not open.");
+            return entry.explorer.overview();
         },
-    })],
+    }],
+    open: async ({ instanceId }) => {
+        let entry = servers.get(instanceId);
+        if (!entry) {
+            entry = await startServer(defaultRepoPath, options => session.send(options));
+            servers.set(instanceId, entry);
+        }
+        return { title: "Entire", url: entry.url };
+    },
+    onClose: async ({ instanceId }) => {
+        const entry = servers.get(instanceId);
+        if (entry) {
+            servers.delete(instanceId);
+            await new Promise((resolve, reject) => entry.server.close((error) => error ? reject(error) : resolve()));
+        }
+    },
+});
+canvas.declaration.icon = ".github/extensions/entire/entire-tab-icon.png";
+
+const session = await joinSession({
+    canvases: [canvas],
 });

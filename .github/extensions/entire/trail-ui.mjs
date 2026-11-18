@@ -148,16 +148,44 @@ function trailListRow(trail, open) {
 
 export function renderTrailList(target, status, open, filter, get) {
     const bar = node("div", null, "trail-bar");
-    const select = node("select");
-    select.setAttribute("aria-label", "Trail status");
+    const statusFilter = node("details", null, "trail-status-filter");
+    const trigger = node("summary", null, "trail-status-trigger");
+    trigger.append(node("span", label(status)));
+    trigger.setAttribute("aria-label", `Filter trails: ${label(status)}`);
+    trigger.title = `Filter trails: ${label(status)}`;
+    trigger.setAttribute("aria-expanded", "false");
+    const menu = node("div", null, "trail-status-menu");
+    menu.setAttribute("role", "group");
+    menu.setAttribute("aria-label", "Filter trails by status");
     for (const value of ["open", "closed", "all"]) {
-        const option = node("option", label(value));
-        option.value = value;
-        select.append(option);
+        const option = button(null, () => {
+            statusFilter.open = false;
+            filter(value);
+            document.querySelector(".trail-status-trigger")?.focus();
+        }, "trail-status-option");
+        option.setAttribute("aria-pressed", String(value === status));
+        const check = node("span", "✓", "trail-status-check");
+        check.setAttribute("aria-hidden", "true");
+        option.append(check, node("span", label(value)));
+        menu.append(option);
     }
-    select.value = status;
-    select.addEventListener("change", () => filter(select.value));
-    bar.append(node("h2", "Trails"), select);
+    statusFilter.append(trigger, menu);
+    statusFilter.addEventListener("toggle", () => trigger.setAttribute("aria-expanded", String(statusFilter.open)));
+    statusFilter.addEventListener("focusout", event => {
+        if (event.relatedTarget && !statusFilter.contains(event.relatedTarget)) statusFilter.open = false;
+    });
+    statusFilter.addEventListener("keydown", event => {
+        if (event.key === "Escape" && statusFilter.open) {
+            event.preventDefault();
+            statusFilter.open = false;
+            trigger.focus();
+        }
+    });
+    const dismissOutside = event => {
+        if (!statusFilter.contains(event.target)) statusFilter.open = false;
+    };
+    document.addEventListener("pointerdown", dismissOutside);
+    bar.append(node("h2", "Trails"), statusFilter);
     target.append(bar);
     const list = node("div", null, "trail-list");
     target.append(list);
@@ -185,7 +213,7 @@ export function renderTrailList(target, status, open, filter, get) {
         }
         return groups.get(rank);
     }
-    return lazyPages(target, pageToken => get("trails", { status, ...(pageToken ? { pageToken } : {}) }), items => {
+    const stop = lazyPages(target, pageToken => get("trails", { status, ...(pageToken ? { pageToken } : {}) }), items => {
         let count = 0;
         for (const trail of rows(items).filter(numbered)) {
             if (seen.has(trail.number)) continue;
@@ -197,6 +225,10 @@ export function renderTrailList(target, status, open, filter, get) {
         }
         return count;
     }, { name: "trails", empty: "No trails match this filter." });
+    return () => {
+        document.removeEventListener("pointerdown", dismissOutside);
+        stop();
+    };
 }
 
 function mergeCard(change) {
