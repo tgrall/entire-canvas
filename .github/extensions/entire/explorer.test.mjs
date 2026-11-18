@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { createExplorer, parseRemote } from "./explorer.mjs";
+import { findingDiffUrl } from "./finding-link.mjs";
 import { queueFindingPrompt, queueOpenFindingsPrompt } from "./finding-prompt.mjs";
 
 test("Fix open findings queues one scoped prompt with separate commits and verified resolutions", async () => {
@@ -52,18 +53,31 @@ test("recognizes only hosted Entire remotes", () => {
     assert.equal(parseRemote("entire://host/gh/-bad/widget"), null);
 });
 
+test("finding links open the hosted change diff at the review comment", () => {
+    const change = "https://entire.com/gh/acme/-/trails/54/changes/widget/37";
+    const comment = "01M7MVE231145870D9FAJ3TG44";
+    assert.equal(findingDiffUrl(`${change}/`, comment), `${change}/diff?comment=${comment}`);
+    assert.equal(findingDiffUrl(change, undefined), null);
+    assert.equal(findingDiffUrl(change.replace("entire.com", "entire.com.example.org"), comment), null);
+});
+
 test("refreshes merge readiness for the selected change in its jurisdiction", async () => {
     const calls = [];
     const readiness = { mergeable: false, gates: [{ gate_type: "checks", status: "skipped" }] };
     const explorer = createExplorer("/repo", async (command, args) => {
         calls.push([command, ...args]);
-        return JSON.stringify(readiness);
+        return JSON.stringify(args.at(-1).endsWith("/mergeability")
+            ? readiness : { status: "open", ready_for_review: true });
     }, "entire");
     const params = { id: "37", repositoryId: "01KAB123450000000000000001", jurisdiction: "us" };
     await assert.rejects(explorer.read("change-mergeability", { ...params, id: "37/checks" }), /Invalid change reference/);
-    assert.deepEqual(await explorer.read("change-mergeability", params), readiness);
-    assert.deepEqual(calls, [["entire", "api", "--jurisdiction", "us", "--method", "GET",
-        `/api/v1/repos/${params.repositoryId}/changes/37/mergeability`]]);
+    assert.deepEqual(await explorer.read("change-mergeability", params), { ...readiness, ready_for_review: true });
+    assert.deepEqual(calls, [
+        ["entire", "api", "--jurisdiction", "us", "--method", "GET",
+            `/api/v1/repos/${params.repositoryId}/changes/37`],
+        ["entire", "api", "--jurisdiction", "us", "--method", "GET",
+            `/api/v1/repos/${params.repositoryId}/changes/37/mergeability`],
+    ]);
 });
 
 test("reads finding replies and a lifecycle note from the change's discussion", async () => {

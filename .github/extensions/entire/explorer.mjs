@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
-import { access } from "node:fs/promises";
+import { access, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { constants } from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
+import { readChangeMemories } from "./memories.mjs";
 
 const exec = promisify(execFile);
 const checkpointId = /^(?:[0-9a-f]{12}|[0-9A-HJKMNP-TV-Z]{26})$/i;
@@ -71,18 +72,63 @@ export function createExplorer(repoPath, execute = run, cliPath) {
         return { repoPath, status, checkpoints, hosted: Boolean(hosted) };
     }
     async function read(route, params = {}) {
+        if (route === "trail-activity") {
+            const { id, jurisdiction, pageToken } = params;
+            if (!/^[1-9][0-9]*$/.test(id ?? "") || !Number.isSafeInteger(Number(id))) throw new Error("Invalid trail number.");
+            if (!/^[a-z][a-z0-9-]{0,31}$/.test(jurisdiction ?? "")) throw new Error("Invalid Entire jurisdiction.");
+            if (pageToken !== undefined && (!pageToken || pageToken.length > 4096 || /[\u0000-\u001f\u007f]/.test(pageToken))) {
+                throw new Error("Invalid page token.");
+            }
+            const hosted = await remote();
+            if (!hosted) throw new Error("Trails require an entire:// origin.");
+            const query = new URLSearchParams({ per_page: "20" });
+            if (pageToken) query.set("cursor", pageToken);
+            const result = await json(["api", "--jurisdiction", jurisdiction, "--method", "GET",
+                `/api/v1/${hosted.project}/trails/${id}/timeline?${query}`], 45000);
+            if (!Array.isArray(result?.items) || result.items.some(item =>
+                typeof item?.id !== "string" || typeof item.kind !== "string") ||
+                (result.next_cursor != null && typeof result.next_cursor !== "string")) {
+                throw new Error("Entire returned an unrecognized trail timeline.");
+            }
+            return { items: result.items, nextPageToken: result.next_cursor || undefined };
+        }
+        if (route === "change-memories") {
+            const { id, repositoryId, jurisdiction } = params;
+            if (!/^[1-9][0-9]*$/.test(id ?? "") || !Number.isSafeInteger(Number(id)) || !entireId.test(repositoryId ?? "")) {
+                throw new Error("Invalid change reference.");
+            }
+            if (!/^[a-z][a-z0-9-]{0,31}$/.test(jurisdiction ?? "")) throw new Error("Invalid Entire jurisdiction.");
+            return readChangeMemories(async (path, body) => {
+                const args = ["api", "--jurisdiction", jurisdiction, "--method", body ? "POST" : "GET", path];
+                if (!body) return json(args, 45000);
+                const directory = await mkdtemp(join(tmpdir(), "entire-memories-"));
+                try {
+                    const file = join(directory, "query.json");
+                    await writeFile(file, JSON.stringify(body), { mode: 0o600 });
+                    return await json([...args, "--input", file], 45000);
+                } finally {
+                    await rm(directory, { recursive: true });
+                }
+            }, repositoryId, id);
+        }
         if (route === "change-mergeability") {
             const { id, repositoryId, jurisdiction } = params;
             if (!/^[1-9][0-9]*$/.test(id ?? "") || !entireId.test(repositoryId ?? "")) {
                 throw new Error("Invalid change reference.");
             }
             if (!/^[a-z][a-z0-9-]{0,31}$/.test(jurisdiction ?? "")) throw new Error("Invalid Entire jurisdiction.");
-            const path = `/api/v1/repos/${repositoryId}/changes/${id}/mergeability`;
-            const result = await json(["api", "--jurisdiction", jurisdiction, "--method", "GET", path], 45000);
+            const path = `/api/v1/repos/${repositoryId}/changes/${id}`;
+            const [change, result] = await Promise.all([
+                json(["api", "--jurisdiction", jurisdiction, "--method", "GET", path], 45000),
+                json(["api", "--jurisdiction", jurisdiction, "--method", "GET", `${path}/mergeability`], 45000),
+            ]);
+            if (change?.status !== "open" || typeof change.ready_for_review !== "boolean") {
+                throw new Error("Entire returned unrecognized change status.");
+            }
             if (typeof result?.mergeable !== "boolean" || !Array.isArray(result.gates)) {
                 throw new Error("Entire returned unrecognized merge readiness.");
             }
-            return result;
+            return { ...result, ready_for_review: change.ready_for_review };
         }
         if (route === "hosted-session") {
             const { id, repository, repositoryId, jurisdiction } = params;

@@ -12,7 +12,11 @@ const assets = new Map(await Promise.all([
     ["", "index.html", "text/html"],
     ["entire-lockup-black.svg", "entire-lockup-black.svg", "image/svg+xml"],
     ["entire-lockup-white.svg", "entire-lockup-white.svg", "image/svg+xml"],
+    ["entire-symbol-dark-icon.svg", "entire-symbol-dark-icon.svg", "image/svg+xml"],
+    ["entire-symbol-light-icon.svg", "entire-symbol-light-icon.svg", "image/svg+xml"],
     ["trail-ui.mjs", "trail-ui.mjs", "text/javascript"],
+    ["finding-link.mjs", "finding-link.mjs", "text/javascript"],
+    ["timeline.mjs", "timeline.mjs", "text/javascript"],
     ["trail.css", "trail.css", "text/css"],
     ["loader.mjs", "loader.mjs", "text/javascript"],
     ["loader.css", "loader.css", "text/css"],
@@ -51,7 +55,7 @@ async function startServer(repoPath, send) {
         const asset = assets.get(route);
         if (asset) {
             res.setHeader("Content-Type", `${asset.type}; charset=utf-8`);
-            res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'");
+            res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https://avatars.githubusercontent.com; connect-src 'self'; base-uri 'none'");
             res.end(asset.body);
             return;
         }

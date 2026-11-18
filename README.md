@@ -8,6 +8,10 @@ The unofficial Marvin loader follows the canvas theme and respects reduced-motio
 
 On open changes, the merge-readiness card starts with the trail's snapshot and refreshes independently through Entire's read-only mergeability endpoint. Expand **Checks** when CI runs are available.
 
+The **Memories** section below Sessions loads independently using the selected change's commit, checkpoint, and session provenance, including all memory pages. Expand a row to read its full text; superseded memories are struck through. Lookup errors remain visible with a retry option rather than showing an empty list.
+
+The trail-wide **Timeline** in the left pane below the changes shows description, assignee, priority, status, comment, and change-membership events, grouped by day with actor avatars and timestamps. It loads independently in pages of 20. **Change activity** remains scoped to the selected change's commits and reviews. GitHub avatars load directly from `avatars.githubusercontent.com`, with initials used when unavailable.
+
 ## Requirements and usage
 
 Install the [Entire CLI](https://docs.entire.io/installation) (0.12.0 or later) and Git. Enable Entire in the repository you want to explore. Reload Copilot extensions and open the **Entire** canvas. For local testing, the repository is temporarily hard-coded in `.github/extensions/entire/extension.mjs` at `TODO : HARD CODED PATH TGRALL`.
@@ -23,6 +27,8 @@ Drag the divider between the trail sidebar and change details to resize them. Wh
 Select the compact **Description** preview in the trail sidebar to read the full Markdown in the right pane. Markdown rendering uses the bundled [markdown-it](https://github.com/markdown-it/markdown-it) 15.0.3 browser build under the MIT license.
 
 The selected change's **Findings** section starts with **Open** findings, grouped from highest to lowest severity. Each card shows its Markdown details inline. Changing the filter reloads findings for the selected change. More findings load 20 at a time and join their severity groups.
+
+The ↗ arrow beside a finding’s file location opens the comment on the change’s diff at Entire.com.
 
 **Fix open findings** queues one Copilot prompt for all current open findings on the selected change, regardless of the visible filter or loaded pages. It asks for one commit per finding and resolution in Entire only after the fix is verified.
 

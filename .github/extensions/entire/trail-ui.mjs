@@ -1,5 +1,7 @@
 import { renderMarkdown } from "./markdown.mjs";
 import { createLoader } from "./loader.mjs";
+import { timelineTitle, timelineDay, timelineAvatar } from "./timeline.mjs";
+import { findingDiffUrl } from "./finding-link.mjs";
 
 const rows = value => Array.isArray(value) ? value.filter(row => row && typeof row === "object") : [];
 const numbered = row => Number.isSafeInteger(row.number) && row.number > 0;
@@ -24,6 +26,11 @@ function badge(value) {
     const element = node("span", label(value), "trail-badge");
     element.dataset.state = value;
     return element;
+}
+
+function changeStatus(change) {
+    return change.status === "open" && (change.readiness === "in_review" || change.ready_for_review)
+        ? "in_review" : change.status;
 }
 
 function link(text, value) {
@@ -265,23 +272,39 @@ function gateRow(title, info, passed) {
 
 function appendActivity(target, items, previousDay) {
     for (const event of rows(items)) {
-        const time = date(event.occurredAt);
-        const day = time?.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) || "Date unknown";
-        if (day !== previousDay) target.append(node("h4", day, "muted"));
+        const time = date(event.occurredAt || event.occurred_at);
+        const day = time ? timelineDay(time) : "Date unknown";
+        if (day !== previousDay) target.append(node("h4", day, "muted trail-timeline-day"));
         previousDay = day;
         const actor = event.actor?.identity?.display_name || event.actor?.label || event.actor?.login;
         const row = node("div", null, "trail-event");
-        const mark = node("span", event.commitSha ? "↳" : "•", "trail-icon");
+        const initials = actor?.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+        const mark = node("span", initials || (event.actor?.identity?.kind === "agent" ? "AI" : "–"), "trail-event-avatar");
         mark.setAttribute("aria-hidden", "true");
+        const avatar = timelineAvatar(event.actor?.identity?.avatar_url);
+        if (avatar) {
+            const image = node("img");
+            image.alt = "";
+            image.loading = "lazy";
+            image.referrerPolicy = "no-referrer";
+            image.src = avatar;
+            image.addEventListener("error", () => image.remove(), { once: true });
+            mark.append(image);
+        }
         const text = node("div", null, "trail-event-title");
-        text.append(node("span", event.title || label(event.kind) || "Activity"));
+        text.append(node("span", timelineTitle(event)));
         if (actor) text.append(node("span", ` by ${actor}`, "muted"));
         if (Number.isFinite(event.findingCount)) text.append(node("span", ` · ${event.findingCount} ${event.findingCount === 1 ? "finding" : "findings"}`, "muted"));
         const stats = node("span", null, "trail-event-stats");
         if (Number.isFinite(event.additions)) stats.append(node("span", `+${event.additions}`, "trail-good"));
         if (Number.isFinite(event.deletions)) stats.append(node("span", `−${event.deletions}`, "trail-remove"));
         if (typeof event.commitSha === "string") stats.append(node("code", event.commitSha.slice(0, 7), "muted"));
-        if (time) stats.append(node("time", time.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }), "muted"));
+        if (time) {
+            const clock = node("time", time.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }), "muted");
+            clock.dateTime = time.toISOString();
+            clock.title = time.toLocaleString();
+            stats.append(clock);
+        }
         row.append(mark, text, stats);
         target.append(row);
     }
@@ -304,14 +327,17 @@ function relativeTimestamp(value, weeks = false) {
 }
 
 function findingIcon() {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 16 16");
-    svg.setAttribute("aria-hidden", "true");
-    const path = document.createElementNS(svg.namespaceURI, "path");
-    path.setAttribute("d", "M8 5V2H6 M4 5h8l1 1v6l-1 1H4l-1-1V6z M1 9h2m10 0h2M6 8v2m4-2v2");
-    svg.append(path);
     const icon = node("span", null, "trail-finding-icon");
-    icon.append(svg);
+    icon.setAttribute("aria-hidden", "true");
+    for (const [file, theme] of [
+        ["entire-symbol-dark-icon.svg", "dark"],
+        ["entire-symbol-light-icon.svg", "light"],
+    ]) {
+        const image = node("img");
+        image.src = `./${file}`;
+        image.className = `trail-finding-icon-${theme}`;
+        icon.append(image);
+    }
     return icon;
 }
 
@@ -511,14 +537,24 @@ function renderFindings(target, change, jurisdiction, get, fixFinding, fixOpenFi
                 const time = relativeTimestamp(finding.createdAt);
                 if (time) summary.append(time);
                 const state = findingState(finding);
-                const { filePath, startLine } = finding.location ?? {};
-                if (typeof filePath === "string" && filePath) {
-                    summary.append(node("code", `${filePath}${Number.isInteger(startLine) ? `:${startLine}` : ""}`, "muted trail-finding-location"));
-                }
+                const { filePath, startLine, reviewCommentId } = finding.location ?? {};
                 heading.append(summary);
                 if (state && state !== "open") heading.append(badge(state));
                 const feedback = node("div", null, "muted trail-finding-feedback");
                 feedback.setAttribute("role", "status");
+                if (typeof filePath === "string" && filePath) {
+                    const line = Number.isSafeInteger(startLine) && startLine > 0 ? startLine : undefined;
+                    const location = line ? `${filePath}:${line}` : filePath;
+                    const text = node("code", location, "muted trail-finding-location");
+                    const open = link("↗", findingDiffUrl(change.url, reviewCommentId));
+                    if (open) {
+                        open.classList.add("trail-finding-external");
+                        open.title = "Open finding on Entire.com";
+                        open.setAttribute("aria-label", `Open finding at ${location} on Entire.com (opens externally)`);
+                        text.append(" ", open);
+                    }
+                    summary.append(text);
+                }
                 if (typeof finding.id === "string" && finding.id) {
                     const fix = button("Fix me", async () => {
                         fix.disabled = true;
@@ -618,9 +654,35 @@ function renderChangeSessions(target, change, get, openSession) {
     }, { name: "sessions", empty: "No sessions are linked to this change." });
 }
 
+function renderMemories(target, change, jurisdiction, get) {
+    const list = node("div", null, "trail-card trail-memory-list");
+    list.hidden = true;
+    target.append(node("h3", "Memories"), list);
+    const request = new AbortController();
+    const stop = lazyPages(target, () => get("change-memories", {
+        id: change.number, repositoryId: change.repositoryId, jurisdiction,
+    }, { signal: request.signal }), items => {
+        for (const memory of items) {
+            const row = node("details", null, "trail-memory");
+            row.dataset.status = memory.status;
+            const summary = node("summary");
+            const icon = node("span", null, "trail-memory-icon");
+            icon.setAttribute("aria-hidden", "true");
+            const text = node("span", memory.text.trim() || "No memory text", "trail-memory-text");
+            summary.append(icon, text);
+            row.append(summary);
+            if (memory.status === "superseded") summary.title = "Superseded memory";
+            list.append(row);
+        }
+        list.hidden = !list.childElementCount;
+        return items.length;
+    }, { name: "memories", empty: "No memories are linked to this change." });
+    return () => { request.abort(); stop(); };
+}
+
 function renderActivity(target, change, get) {
     const list = node("div");
-    target.append(node("h3", "Activity"), list);
+    target.append(node("h3", "Change activity"), list);
     let previousDay;
     return lazyPages(target, pageToken => get("change-activity", {
         repository: change.repository, id: change.number, ...(pageToken ? { pageToken } : {}),
@@ -628,6 +690,27 @@ function renderActivity(target, change, get) {
         previousDay = appendActivity(list, items, previousDay);
         return items.length;
     }, { name: "activity", empty: "No activity recorded for this change." });
+}
+
+function renderTrailTimeline(target, detail, get) {
+    const list = node("div");
+    const request = new AbortController();
+    const seen = new Set();
+    let previousDay;
+    const repositories = new Map(rows(detail.changes).map(change => [change.repositoryId, change.repository]));
+    target.append(node("h3", "Timeline"), list);
+    const stop = lazyPages(target, pageToken => get("trail-activity", {
+        id: detail.number, jurisdiction: detail.project?.jurisdiction, ...(pageToken ? { pageToken } : {}),
+    }, { signal: request.signal }), items => {
+        const events = items.filter(event => {
+            if (seen.has(event.id)) return false;
+            seen.add(event.id);
+            return true;
+        }).map(event => ({ ...event, repository: repositories.get(event.repository_id) || event.repository_id }));
+        previousDay = appendActivity(list, events, previousDay);
+        return events.length;
+    }, { name: "timeline", empty: "No activity recorded for this trail." });
+    return () => { request.abort(); stop(); };
 }
 
 const defaultSidebarShare = 30;
@@ -724,7 +807,9 @@ export function renderTrail(target, { detail, repository }, { get, back, fixFind
     crumbs.append(path);
     const web = link("Open in Entire ↗", detail.url);
     if (web) crumbs.append(web);
-    const title = node("h2", detail.title || `Trail #${detail.number}`);
+    const trailTitle = /^ulid:[0-9a-hjkmnp-tv-z]{26}$/i.test(detail.title ?? "")
+        ? `Trail #${detail.number}` : detail.title || `Trail #${detail.number}`;
+    const title = node("h2", trailTitle);
     const meta = node("div", null, "trail-meta");
     if (trailState(detail)) meta.append(badge(trailState(detail)));
     for (const value of [detail.type, detail.priority]) if (value) meta.append(badge(value));
@@ -795,20 +880,34 @@ export function renderTrail(target, { detail, repository }, { get, back, fixFind
         if (changeLink) bar.append(changeLink);
         const branch = node("div", null, "trail-branch trail-card");
         branch.append(node("code", change.branch || "Branch unavailable"), node("span", "→", "muted"), node("code", change.base || "Base unavailable"));
-        if (change.status) branch.append(badge(change.status));
+        const branchStatus = change.status ? badge(changeStatus(change)) : null;
+        if (branchStatus) branch.append(branchStatus);
         const activity = node("section", null, "trail-activity");
         const sessions = node("section", null, "trail-sessions");
+        const memories = node("section", null, "trail-memories");
         const findings = node("section", null, "trail-findings");
         const reviews = reviewCards(change);
         const readiness = node("div");
         readiness.append(mergeCard(change));
-        panel.replaceChildren(bar, branch, ...(reviews ? [reviews] : []), readiness, findings, sessions, activity);
+        panel.replaceChildren(bar, branch, ...(reviews ? [reviews] : []), readiness, findings, sessions, memories, activity);
         const jurisdiction = detail.project?.jurisdiction;
         const readinessRequest = new AbortController();
         if (change.status === "open" && change.repositoryId && jurisdiction) {
             get("change-mergeability", { id: change.number, repositoryId: change.repositoryId, jurisdiction },
-                { signal: readinessRequest.signal }).then(mergeability => {
-                if (!readinessRequest.signal.aborted) readiness.replaceChildren(mergeCard({ ...change, mergeability }));
+                { signal: readinessRequest.signal }).then(changeReadiness => {
+                if (!readinessRequest.signal.aborted) {
+                    change.ready_for_review = changeReadiness.ready_for_review;
+                    if (branchStatus) {
+                        branchStatus.textContent = label(changeStatus(change));
+                        branchStatus.dataset.state = changeStatus(change);
+                    }
+                    const sidebarStatus = changeButtons.get(change)?.querySelector(".trail-badge");
+                    if (sidebarStatus) {
+                        sidebarStatus.textContent = label(changeStatus(change));
+                        sidebarStatus.dataset.state = changeStatus(change);
+                    }
+                    readiness.replaceChildren(mergeCard({ ...change, mergeability: changeReadiness }));
+                }
             }).catch(error => {
                 if (!readinessRequest.signal.aborted) {
                     readiness.append(node("p", `Could not refresh merge readiness: ${error.message}`, "muted"));
@@ -819,8 +918,9 @@ export function renderTrail(target, { detail, repository }, { get, back, fixFind
         const stopFindings = renderFindings(findings, change, jurisdiction, get, fixFinding,
             () => fixOpenFindings(`${project?.forge}/${project?.project}`, change));
         const stopSessions = renderChangeSessions(sessions, change, get, openSession);
+        const stopMemories = renderMemories(memories, change, jurisdiction, get);
         const stopActivity = renderActivity(activity, change, get);
-        stopChange = () => { readinessRequest.abort(); stopFindings(); stopSessions(); stopActivity(); };
+        stopChange = () => { readinessRequest.abort(); stopFindings(); stopSessions(); stopMemories(); stopActivity(); };
     }
     for (const [repo, entries] of groups) {
         const group = node("section");
@@ -831,17 +931,20 @@ export function renderTrail(target, { detail, repository }, { get, back, fixFind
             text.append(node("code", change.branch || change.title || `Change #${change.number}`),
                 node("span", `#${change.number}`, "muted"));
             control.append(text);
-            if (change.status) control.append(badge(change.status));
+            if (change.status) control.append(badge(changeStatus(change)));
             group.append(control);
             changeButtons.set(change, control);
         }
         sidebar.append(group);
     }
+    const timeline = node("section", null, "trail-timeline");
+    sidebar.append(timeline);
+    const stopTimeline = renderTrailTimeline(timeline, detail, get);
     const first = changes.find(change => change.number === initialChange?.number && change.repository === initialChange.repository)
         || changes.find(change => change.repository === repository) || changes[0];
     if (first) select(first);
     else if (body) showDescription();
     else panel.append(node("p", "No changes are attached to this trail.", "muted"));
-    return () => stopChange?.();
+    return () => { stopChange?.(); stopTimeline(); };
 }
 
