@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Entire</title>
 <link rel="stylesheet" href="./trail.css">
+<link rel="stylesheet" href="./loader.css">
 <style>
 :root { --status-bar-color: var(--background-color-default, light-dark(#fff, #161b22)); color-scheme: light dark; --entire-black-display: block; --entire-white-display: none; }
 @media (prefers-color-scheme: dark) {
@@ -59,6 +60,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--font-
 <main id="content" aria-live="polite"></main>
 <script type="module">
 import { renderTrail, renderTrailList, trailNumberField } from "./trail-ui.mjs";
+import { createLoader } from "./loader.mjs";
 const content = document.querySelector("#content");
 const repo = document.querySelector("#repository");
 const status = document.querySelector("#status");
@@ -90,7 +92,7 @@ function item(title, detail, fn) {
 function display(value) { return JSON.stringify(value, null, 2); }
 async function detail(title, route, params) {
     const current = ++generation;
-    content.replaceChildren(button("← Back", () => show(tab), "back"), el("h2", title), el("div", "Loading…", "muted"));
+    content.replaceChildren(button("← Back", () => show(tab), "back"), el("h2", title), createLoader("Loading checkpoint"));
     try {
         const result = await get(route, params);
         if (current !== generation) return;
@@ -115,7 +117,7 @@ async function openHostedSession(selection) {
     const back = button("← Back to trail", () => openTrail(selection.trail, selection.change), "back");
     const heading = el("h2", "Session");
     heading.tabIndex = -1;
-    content.replaceChildren(back, heading, el("div", "Loading session…", "muted"));
+    content.replaceChildren(back, heading, createLoader("Loading session"));
     heading.focus();
     window.scrollTo(0, 0);
     try {
@@ -154,7 +156,7 @@ async function openTrail(number, initialChange) {
     const path = el("div", null, "trail-meta");
     path.append(button("← Trails", back), el("span", "/", "muted"), trailNumberField(number, openTrail));
     crumbs.append(path);
-    content.replaceChildren(crumbs, el("div", `Loading trail #${number}…`, "muted"));
+    content.replaceChildren(crumbs, createLoader(`Loading trail #${number}`));
     try {
         const result = await get("trail", { id: number });
         if (current !== generation) return;
@@ -182,7 +184,7 @@ async function show(next) {
     activeTrail = undefined;
     hostedSession = undefined;
     content.replaceChildren();
-    if (!overview) return message("Loading…", "muted");
+    if (!overview) return content.append(createLoader());
     const current = ++generation;
     if (tab === "checkpoints") {
         if (!overview.status.enabled) message(`Entire is not enabled here${overview.status.error ? `: ${overview.status.error}` : "."}`);
@@ -192,7 +194,7 @@ async function show(next) {
     if (tab === "sessions") {
         message("Loading sessions may remove Entire session state idle for more than seven days.");
         content.append(button("Load sessions", async () => {
-            content.replaceChildren(el("div", "Loading sessions…", "muted"));
+            content.replaceChildren(createLoader("Loading sessions"));
             try {
                 const rows = await get("sessions");
                 if (current !== generation) return;
@@ -218,7 +220,7 @@ async function show(next) {
         }, get);
         return;
     }
-    content.append(el("div", "Loading…", "muted"));
+    content.append(createLoader("Loading Brain status"));
     try {
         const result = await get(tab);
         if (current !== generation) return;
@@ -229,7 +231,7 @@ async function show(next) {
 async function refresh() {
     clearTrailPaging();
     const current = ++generation;
-    content.replaceChildren(el("div", "Loading…", "muted"));
+    content.replaceChildren(createLoader());
     try {
         const result = await get("overview");
         if (current !== generation) return;

@@ -1,4 +1,5 @@
 import { renderMarkdown } from "./markdown.mjs";
+import { createLoader } from "./loader.mjs";
 
 const rows = value => Array.isArray(value) ? value.filter(row => row && typeof row === "object") : [];
 const numbered = row => Number.isSafeInteger(row.number) && row.number > 0;
@@ -38,7 +39,8 @@ function lazyPages(target, read, append, { name, empty }) {
     const feedback = node("div", null, "muted");
     feedback.setAttribute("role", "status");
     const controls = node("div", null, "trail-activity-controls");
-    target.append(feedback, controls);
+    const pending = node("div");
+    target.append(pending, feedback, controls);
     let active = true;
     let loading = false;
     let finished = false;
@@ -57,7 +59,8 @@ function lazyPages(target, read, append, { name, empty }) {
         observer.disconnect();
         const trigger = controls.firstChild;
         if (trigger) trigger.setAttribute("aria-disabled", "true");
-        feedback.textContent = `Loading ${name}…`;
+        feedback.textContent = "";
+        pending.replaceChildren(createLoader(`Loading ${name}`, { compact: true }));
         try {
             const page = await read(token);
             if (!active) return;
@@ -87,6 +90,7 @@ function lazyPages(target, read, append, { name, empty }) {
                 trigger.removeAttribute("aria-disabled");
             } else controls.append(button("Retry", () => load(token)));
         } finally {
+            pending.replaceChildren();
             loading = false;
         }
     }
@@ -95,6 +99,7 @@ function lazyPages(target, read, append, { name, empty }) {
     return () => {
         active = false;
         observer.disconnect();
+        pending.replaceChildren();
     };
 }
 
@@ -325,9 +330,9 @@ function findingDiscussion(change, finding, jurisdiction, get) {
     async function load() {
         if (loading || loaded) return;
         loading = true;
-        const feedback = node("div", "Loading conversation…", "muted trail-finding-thread-message");
-        feedback.setAttribute("role", "status");
-        contents.replaceChildren(feedback);
+        const pending = node("div", null, "muted trail-finding-thread-message");
+        pending.append(createLoader("Loading conversation", { compact: true }));
+        contents.replaceChildren(pending);
         try {
             const result = finding.discussionId ? await get("finding-discussion", {
                 id: change.number, repositoryId: change.repositoryId,
@@ -343,8 +348,9 @@ function findingDiscussion(change, finding, jurisdiction, get) {
             if (!contents.childElementCount) contents.append(node("div", "No comments yet.", "muted trail-finding-thread-message"));
             loaded = true;
         } catch (error) {
-            feedback.textContent = `Unable to load conversation: ${error.message}`;
-            contents.append(button("Retry", load, "trail-finding-thread-retry"));
+            const feedback = node("div", `Unable to load conversation: ${error.message}`, "muted trail-finding-thread-message");
+            feedback.setAttribute("role", "status");
+            contents.replaceChildren(feedback, button("Retry", load, "trail-finding-thread-retry"));
         } finally {
             loading = false;
         }

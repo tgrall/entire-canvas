@@ -4,6 +4,8 @@ A read-only Copilot canvas for browsing Entire checkpoints, local sessions, host
 
 The header displays the Entire wordmark in black or white to match the Copilot theme.
 
+The unofficial Marvin loader follows the canvas theme and respects reduced-motion settings. To replace it, update `loader.mjs` and `loader.css` while keeping the `createLoader(message, { compact })` interface.
+
 ## Requirements and usage
 
 Install the [Entire CLI](https://docs.entire.io/installation) (0.12.0 or later) and Git. Enable Entire in the repository you want to explore. Reload Copilot extensions and open the **Entire** canvas. For local testing, the repository is temporarily hard-coded in `.github/extensions/entire/extension.mjs` at `TODO : HARD CODED PATH TGRALL`.

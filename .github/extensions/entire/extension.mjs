@@ -14,6 +14,8 @@ const assets = new Map(await Promise.all([
     ["entire-lockup-white.svg", "entire-lockup-white.svg", "image/svg+xml"],
     ["trail-ui.mjs", "trail-ui.mjs", "text/javascript"],
     ["trail.css", "trail.css", "text/css"],
+    ["loader.mjs", "loader.mjs", "text/javascript"],
+    ["loader.css", "loader.css", "text/css"],
     ["markdown.mjs", "markdown.mjs", "text/javascript"],
     ["vendor/markdown-it.mjs", "vendor/markdown-it.mjs", "text/javascript"],
 ].map(async ([route, file, type]) => [route, { type, body: await readFile(new URL(file, import.meta.url)) }])));

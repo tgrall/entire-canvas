@@ -1,0 +1,63 @@
+.marvin-loader {
+    --marvin-size: 96px;
+    --marvin-hop: -14px;
+    --marvin-speed: 1.6s;
+    --marvin-look-speed: 4.8s;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.25rem;
+    padding: 24px 12px;
+    color: var(--text-color-default, inherit);
+}
+.marvin-loader--compact { --marvin-size: 24px; --marvin-hop: -4px; flex-direction: row; gap: 10px; padding: 6px 0; }
+.marvin-loader__svg { width: var(--marvin-size); height: auto; overflow: visible; flex: none; }
+.marvin-loader__body {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: marvin-bob var(--marvin-speed) cubic-bezier(.45,0,.55,1) infinite;
+}
+.marvin-loader__eyes { animation: marvin-look var(--marvin-look-speed) cubic-bezier(.65,0,.35,1) infinite; }
+.marvin-loader__eye {
+    transform-box: fill-box;
+    transform-origin: 50% 50%;
+    animation: marvin-blink var(--marvin-look-speed) infinite;
+}
+.marvin-loader__shadow {
+    transform-box: fill-box;
+    transform-origin: 50% 50%;
+    opacity: .14;
+    animation: marvin-shadow var(--marvin-speed) cubic-bezier(.45,0,.55,1) infinite;
+}
+.marvin-loader__label { font-size: .9375rem; opacity: .75; min-height: 1.4em; text-align: center; }
+.marvin-loader--compact .marvin-loader__label { font-size: inherit; text-align: start; }
+.marvin-loader__dots span { display: inline-block; animation: marvin-dot 1.2s infinite; }
+.marvin-loader__dots span:nth-child(2) { animation-delay: .15s; }
+.marvin-loader__dots span:nth-child(3) { animation-delay: .3s; }
+
+@keyframes marvin-bob {
+    0%, 100% { transform: translateY(0) rotate(0deg) scale(1, 1); }
+    12% { transform: translateY(0) rotate(0deg) scale(1.04, .95); }
+    45% { transform: translateY(var(--marvin-hop)) rotate(-3deg) scale(.98, 1.03); }
+    80% { transform: translateY(0) rotate(0deg) scale(1.03, .97); }
+}
+@keyframes marvin-shadow {
+    0%, 12%, 80%, 100% { transform: scaleX(1); opacity: .14; }
+    45% { transform: scaleX(.7); opacity: .07; }
+}
+@keyframes marvin-look {
+    0%, 14%, 70%, 100% { transform: translate(0, 0); }
+    22%, 38% { transform: translate(7px, -3px); }
+    46%, 62% { transform: translate(-9px, 2px); }
+}
+@keyframes marvin-blink {
+    0%, 40%, 44%, 86%, 89%, 92%, 100% { transform: scaleY(1); }
+    42%, 87.5%, 90.5% { transform: scaleY(.1); }
+}
+@keyframes marvin-dot {
+    0%, 60%, 100% { opacity: .25; }
+    30% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .marvin-loader :is(.marvin-loader__body, .marvin-loader__eyes, .marvin-loader__eye, .marvin-loader__shadow, .marvin-loader__dots span) { animation: none; }
+}
