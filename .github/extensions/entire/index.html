@@ -221,6 +221,16 @@ async function openHostedSession(selection) {
         if (current !== generation) return;
         content.lastChild.remove();
         heading.textContent = transcript.session?.customName || transcript.session?.displayName || "Untitled session";
+        const titleRow = el("div", null, "transcript-title-row");
+        const link = el("a", "↗", "transcript-session-link");
+        link.href = transcript.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.title = "Open session in Entire";
+        link.setAttribute("aria-label", "Open session in Entire");
+        heading.replaceWith(titleRow);
+        titleRow.append(heading, link);
+        heading.focus();
         stopTranscript = renderSessionTranscript(content, transcript, { get });
     } catch (error) {
         if (current !== generation) return;

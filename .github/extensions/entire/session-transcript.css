@@ -5,7 +5,11 @@
     --transcript-hover: color-mix(in srgb, currentColor 8%, transparent);
     display: flex; flex-direction: column; gap: 12px;
 }
-.transcript-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
+.transcript-title-row { display: flex; align-items: baseline; gap: 8px; }
+.transcript-title-row h2 { margin: 0; }
+.transcript-session-link { font-size: 15px; line-height: 1; text-decoration: none; }
+.transcript-session-link:hover { text-decoration: underline; }
+.transcript-header { margin-top: 2px; }
 .transcript-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .transcript-toolbar .transcript-expand { margin-left: auto; font-size: 12px; padding: 3px 8px; }
 .transcript [hidden], .transcript-subagent-status:empty { display: none; }

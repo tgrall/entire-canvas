@@ -303,14 +303,7 @@ export function renderSessionTranscript(target, data, { get }) {
     const meta = [agent, data.session?.model, data.session?.steps != null ? count(data.session.steps, "step") : null,
         data.session?.checkpointCount != null ? count(data.session.checkpointCount, "checkpoint") : null,
         formatTime(data.session?.createdAt)].filter(Boolean);
-    const header = node("div", null, "transcript-header");
-    if (meta.length) header.append(node("div", meta.join(" · "), "muted"));
-    const link = node("a", "Open session in Entire");
-    link.href = data.url;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    header.append(link);
-    root.append(header);
+    if (meta.length) root.append(node("div", meta.join(" · "), "muted transcript-header"));
     if (data.status !== "complete") {
         root.append(node("div", data.status === "pending"
             ? "Entire is still preparing this session's transcript. Refresh in a moment."
