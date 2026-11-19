@@ -1,0 +1,82 @@
+.filter-control { display: inline-flex; flex: none; }
+button.filter-trigger {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--border-color-default, light-dark(#d0d7de, #30363d));
+    border-radius: 8px;
+}
+button.filter-trigger:hover,
+.filter-control:has(:popover-open) .filter-trigger {
+    background: color-mix(in srgb, currentColor 5%, transparent);
+}
+.filter-control svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.filter-panel {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    width: max-content;
+    min-width: min(145px, calc(100vw - 16px));
+    max-width: min(250px, calc(100vw - 16px));
+    padding: 4px;
+    overflow: auto;
+    background: var(--background-color-default, light-dark(#fff, #161b22));
+    color: inherit;
+    border: 1px solid var(--border-color-default, light-dark(#d0d7de, #30363d));
+    border-radius: 10px;
+    box-shadow: 0 8px 24px #0003;
+}
+.filter-panel button.filter-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    min-height: 32px;
+    gap: 12px;
+    border: 0;
+    border-radius: 7px;
+    padding: 5px 10px;
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+.filter-panel button.filter-row:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.filter-panel :focus-visible,
+button.filter-trigger:focus-visible {
+    outline: 2px solid var(--color-focus-outline, #0969da);
+    outline-offset: -2px;
+}
+.filter-panel hr {
+    border: 0;
+    border-top: 1px solid var(--border-color-default, light-dark(#d0d7de, #30363d));
+    margin: 4px 0;
+}
+.filter-text-form {
+    display: grid;
+    gap: 6px;
+    min-width: min(200px, calc(100vw - 26px));
+    padding: 6px;
+}
+.filter-text-form input {
+    width: 100%;
+    padding: 5px 8px;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--border-color-default, light-dark(#d0d7de, #30363d));
+    border-radius: 6px;
+}
+.checkpoint-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+.checkpoint-toolbar h2 { margin: 0; }

@@ -13,17 +13,6 @@
 .trail-bar, .trail-meta, .trail-branch { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .trail-bar { justify-content: space-between; margin-bottom: 12px; }
 .trail-bar h2 { margin: 0; }
-.trail-status-filter { position: relative; flex: none; }
-.trail-status-trigger { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 10px; border: 1px solid var(--trail-border); border-radius: 9px; cursor: pointer; list-style: none; }
-.trail-status-trigger::-webkit-details-marker { display: none; }
-.trail-status-trigger::after { content: ""; width: 6px; height: 6px; border: solid var(--text-color-muted, #656d76); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
-.trail-status-filter[open] .trail-status-trigger, .trail-status-trigger:hover { background: var(--trail-soft); }
-.trail-status-trigger:focus-visible { outline: 2px solid var(--color-focus-outline, #0969da); outline-offset: 2px; }
-.trail-status-menu { position: absolute; z-index: 2; inset: calc(100% + 4px) 0 auto auto; min-width: 152px; padding: 4px; background: var(--background-color-default, Canvas); border: 1px solid var(--trail-border); border-radius: 12px; box-shadow: 0 4px 12px #0002; }
-.trail-status-option { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; border-radius: 8px; text-align: left; }
-.trail-status-option[aria-pressed="true"] { background: var(--true-color-blue, #0969da); color: var(--color-white, #fff); }
-.trail-status-check { width: 14px; visibility: hidden; }
-.trail-status-option[aria-pressed="true"] .trail-status-check { visibility: visible; }
 .trail-link { color: var(--trail-blue); text-underline-offset: 3px; font-size: 12px; }
 .trail-card { border: 1px solid var(--trail-border); border-radius: 12px; }
 .trail-memory + .trail-memory { border-top: 1px solid var(--trail-border); }
@@ -49,6 +38,7 @@
 [data-phase="building"] .trail-list-phase-icon { color: light-dark(#bc4c00, #ffa657); border-inline-start-color: var(--trail-border); }
 [data-phase="planning"] .trail-list-phase-icon { border-color: var(--trail-border); border-block-start-color: currentColor; }
 [data-phase="complete"] .trail-list-phase-icon { color: light-dark(#8250df, #d2a8ff); }
+.trail-list-entry { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: 4px; }
 .trail-list-row { display: grid; grid-template-columns: 14px minmax(4ch, auto) minmax(0, 1fr) 64px 20px 65px; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 8px 14px 8px 32px; border: 0; border-radius: 8px; text-align: start; }
 .trail-list-row:is(:hover, :focus-visible) { background: var(--trail-selected); }
 .trail-list :is(button, summary):focus-visible { outline: 2px solid var(--color-focus-outline, #0969da); outline-offset: -2px; }
@@ -151,15 +141,6 @@
 .trail-findings .trail-bar h3 { margin: 0; }
 .trail-findings-totals { margin-inline-start: auto; text-align: end; }
 .trail-findings-actions { display: flex; align-items: center; gap: 8px; }
-.trail-findings-filter { position: relative; }
-.trail-findings-filter > summary { cursor: pointer; display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--trail-border); border-radius: 8px; list-style: none; }
-.trail-findings-filter > summary::-webkit-details-marker { display: none; }
-.trail-findings-filter > summary:hover, .trail-findings-filter[open] > summary { background: var(--trail-soft); }
-.trail-findings-filter svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
-.trail-findings-menu { position: absolute; z-index: 1; inset: calc(100% + 4px) 0 auto auto; min-width: 145px; padding: 4px; background: var(--background-color-default, Canvas); border: 1px solid var(--trail-border); border-radius: 10px; box-shadow: 0 4px 12px #0002; }
-.trail-findings-menu button { width: 100%; display: flex; justify-content: space-between; gap: 12px; border: 0; }
-.trail-findings-check { visibility: hidden; }
-.trail-findings-menu [aria-pressed="true"] .trail-findings-check { visibility: visible; }
 .trail-finding-group + .trail-finding-group { margin-top: 18px; }
 .trail-finding-level { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
 .trail-finding-bars { display: inline-flex; align-items: center; gap: 2px; padding-inline: 3px; }

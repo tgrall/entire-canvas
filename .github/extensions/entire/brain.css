@@ -1,0 +1,24 @@
+.brain-view { max-width: 1000px; }
+.brain-summary, .brain-form, .brain-output:not(:empty) { border: 1px solid var(--border-color-default, light-dark(#d0d7de, #30363d)); border-radius: 12px; padding: 16px; margin-block: 16px; }
+.brain-summary h3 { margin-top: 0; }
+.brain-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+.brain-metrics > div { display: grid; gap: 2px; padding: 12px; background: color-mix(in srgb, currentColor 4%, transparent); border-radius: 8px; }
+.brain-metrics strong { font-size: 24px; }
+.brain-tools, .brain-sources { display: flex; flex-wrap: wrap; gap: 8px; }
+.brain-sources span { font-size: 12px; padding: 3px 8px; border: 1px solid var(--border-color-default, light-dark(#d0d7de, #30363d)); border-radius: 6px; }
+.brain-form { display: grid; gap: 10px; }
+.brain-form > label { display: grid; gap: 5px; font-size: 13px; }
+.brain-form > label[hidden], .brain-tools > [hidden] { display: none; }
+.brain-form :is(select, textarea) { width: 100%; padding: 8px; border: 1px solid var(--border-color-default, light-dark(#d0d7de, #30363d)); border-radius: 8px; color: inherit; background: var(--background-color-default, light-dark(#fff, #161b22)); font: inherit; }
+.brain-form textarea { resize: vertical; }
+.brain-form p { margin: 0; }
+.brain-form > button { justify-self: start; }
+.brain-view :is(button, select, textarea):focus-visible { outline: 2px solid var(--color-focus-outline, #0969da); outline-offset: 2px; }
+.brain-fields { display: grid; gap: 6px 12px; grid-template-columns: minmax(80px, 150px) minmax(0, 1fr); margin: 0; }
+.brain-fields dt { font-weight: 600; font-size: 12px; overflow-wrap: anywhere; }
+.brain-fields dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.brain-fields .brain-fields { display: block; }
+.brain-fields .brain-fields dd { margin-block: 4px 12px; }
+.brain-record + .brain-record { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-color-default, light-dark(#d0d7de, #30363d)); }
+.brain-text > :first-child { margin-top: 0; }
+.brain-text > :last-child { margin-bottom: 0; }

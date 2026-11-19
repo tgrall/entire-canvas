@@ -2,6 +2,8 @@ import { renderMarkdown } from "./markdown.mjs";
 import { createLoader } from "./loader.mjs";
 import { timelineTitle, timelineDay, timelineAvatar } from "./timeline.mjs";
 import { findingDiffUrl } from "./finding-link.mjs";
+import { choiceFilter } from "./filter-ui.mjs";
+import { entireExternalLink, entireRepositoryUrl } from "./external-link.mjs";
 
 const rows = value => Array.isArray(value) ? value.filter(row => row && typeof row === "object") : [];
 const numbered = row => Number.isSafeInteger(row.number) && row.number > 0;
@@ -112,8 +114,9 @@ function lazyPages(target, read, append, { name, empty }) {
 
 const trailPhaseOrder = ["building", "planning", "complete", "closed", "other"];
 
-function trailListRow(trail, open) {
-    const row = button(null, () => open(trail.number), "trail-list-row");
+function trailListRow(trail, open, project, repository) {
+    const row = node("div", null, "trail-list-entry");
+    const main = button(null, () => open(trail.number), "trail-list-row");
     const priority = node("span", null, "trail-list-priority");
     const level = { low: 1, medium: 2, high: 3, urgent: 3 }[trail.priority];
     priority.title = level ? `${label(trail.priority)} priority` : "No priority";
@@ -142,49 +145,23 @@ function trailListRow(trail, open) {
     const updated = node("span", null, "trail-list-updated");
     const time = relativeTimestamp(trail.lastActivityAt || trail.createdAt, true);
     if (time) updated.append(time);
-    row.append(priority, node("span", `#${trail.number}`, "muted trail-list-number"), title, type, avatar, updated);
+    main.append(priority, node("span", `#${trail.number}`, "muted trail-list-number"), title, type, avatar, updated);
+    row.append(main);
+    const link = entireExternalLink(
+        entireRepositoryUrl(project, repository, `/trails/${trail.number}`),
+        `Open trail #${trail.number} on Entire.com`,
+    );
+    if (link) row.append(link);
     return row;
 }
 
-export function renderTrailList(target, status, open, filter, get) {
+export function renderTrailList(target, status, open, filter, get, project, repository) {
     const bar = node("div", null, "trail-bar");
-    const statusFilter = node("details", null, "trail-status-filter");
-    const trigger = node("summary", null, "trail-status-trigger");
-    trigger.append(node("span", label(status)));
-    trigger.setAttribute("aria-label", `Filter trails: ${label(status)}`);
-    trigger.title = `Filter trails: ${label(status)}`;
-    trigger.setAttribute("aria-expanded", "false");
-    const menu = node("div", null, "trail-status-menu");
-    menu.setAttribute("role", "group");
-    menu.setAttribute("aria-label", "Filter trails by status");
-    for (const value of ["open", "closed", "all"]) {
-        const option = button(null, () => {
-            statusFilter.open = false;
-            filter(value);
-            document.querySelector(".trail-status-trigger")?.focus();
-        }, "trail-status-option");
-        option.setAttribute("aria-pressed", String(value === status));
-        const check = node("span", "✓", "trail-status-check");
-        check.setAttribute("aria-hidden", "true");
-        option.append(check, node("span", label(value)));
-        menu.append(option);
-    }
-    statusFilter.append(trigger, menu);
-    statusFilter.addEventListener("toggle", () => trigger.setAttribute("aria-expanded", String(statusFilter.open)));
-    statusFilter.addEventListener("focusout", event => {
-        if (event.relatedTarget && !statusFilter.contains(event.relatedTarget)) statusFilter.open = false;
+    const statusFilter = choiceFilter("Filter trails by status", ["open", "closed", "all"].map(value => [value, label(value)]), () => status, value => {
+        filter(value);
+        target.querySelector(".filter-trigger")?.focus();
     });
-    statusFilter.addEventListener("keydown", event => {
-        if (event.key === "Escape" && statusFilter.open) {
-            event.preventDefault();
-            statusFilter.open = false;
-            trigger.focus();
-        }
-    });
-    const dismissOutside = event => {
-        if (!statusFilter.contains(event.target)) statusFilter.open = false;
-    };
-    document.addEventListener("pointerdown", dismissOutside);
+    statusFilter.firstElementChild.setAttribute("aria-description", label(status));
     bar.append(node("h2", "Trails"), statusFilter);
     target.append(bar);
     const list = node("div", null, "trail-list");
@@ -219,14 +196,13 @@ export function renderTrailList(target, status, open, filter, get) {
             if (seen.has(trail.number)) continue;
             seen.add(trail.number);
             const { content, total } = groupFor(trail);
-            content.append(trailListRow(trail, open));
+            content.append(trailListRow(trail, open, project, repository));
             total.textContent = content.childElementCount;
             count++;
         }
         return count;
     }, { name: "trails", empty: "No trails match this filter." });
     return () => {
-        document.removeEventListener("pointerdown", dismissOutside);
         stop();
     };
 }
@@ -492,18 +468,11 @@ function findingTotals(title, output, change, get) {
     };
 }
 
-function renderFindings(target, change, jurisdiction, get, fixFinding, fixOpenFindings) {
+function renderFindings(target, change, jurisdiction, get, fixFinding, fixOpenFindings, initialStatus = "open") {
     const header = node("div", null, "trail-bar");
-    const filter = node("details", null, "trail-findings-filter");
-    const trigger = node("summary", null);
-    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    icon.setAttribute("viewBox", "0 0 16 16");
-    icon.setAttribute("aria-hidden", "true");
-    const lines = document.createElementNS(icon.namespaceURI, "path");
-    lines.setAttribute("d", "M2 4h12M4.5 8h7M7 12h2");
-    icon.append(lines);
-    trigger.append(icon);
-    const menu = node("div", null, "trail-findings-menu");
+    let activeStatus = initialStatus;
+    const choices = ["open", "resolved", "stale", "dismissed", "all"].map(value => [value, label(value)]);
+    const filter = choiceFilter("Filter findings by status", choices, () => activeStatus, select);
     const results = node("div");
     const controls = node("div", null, "trail-findings-actions");
     const title = node("h3", "Findings");
@@ -523,19 +492,16 @@ function renderFindings(target, change, jurisdiction, get, fixFinding, fixOpenFi
         }
     });
     fixOpen.title = "Queue a Copilot prompt for all open findings on this change";
-    filter.append(trigger, menu);
     controls.append(fixOpen, filter);
     header.append(title, totalLine, controls);
     target.append(header, feedback, results);
 
     let stop;
-    const options = new Map();
     function select(status) {
+        activeStatus = status;
         stop?.();
         results.replaceChildren();
-        trigger.setAttribute("aria-label", `Filter findings: ${label(status)}`);
-        trigger.title = `Filter findings: ${label(status)}`;
-        for (const [value, option] of options) option.setAttribute("aria-pressed", String(value === status));
+        filter.firstElementChild.setAttribute("aria-description", label(status));
         const list = node("div", null, "trail-findings-list");
         const groups = new Map();
         function groupFor(value) {
@@ -621,36 +587,8 @@ function renderFindings(target, change, jurisdiction, get, fixFinding, fixOpenFi
         }, { name: "findings", empty: status === "all" ? "No findings." : `No ${status} findings.` });
     }
 
-    for (const status of ["open", "resolved", "stale", "dismissed", "all"]) {
-        const option = button(null, () => {
-            select(status);
-            filter.open = false;
-            trigger.focus();
-        });
-        const check = node("span", "✓", "trail-findings-check");
-        check.setAttribute("aria-hidden", "true");
-        option.append(node("span", label(status)), check);
-        menu.append(option);
-        options.set(status, option);
-    }
-    filter.addEventListener("focusout", event => {
-        // A pointer click on a menu button can move focus to nowhere before click fires.
-        if (event.relatedTarget && !filter.contains(event.relatedTarget)) filter.open = false;
-    });
-    const dismissOutside = event => {
-        if (!filter.contains(event.target)) filter.open = false;
-    };
-    document.addEventListener("pointerdown", dismissOutside);
-    filter.addEventListener("keydown", event => {
-        if (event.key === "Escape" && filter.open) {
-            event.preventDefault();
-            trigger.focus();
-            filter.open = false;
-        }
-    });
-    select("open");
+    select(initialStatus);
     return () => {
-        document.removeEventListener("pointerdown", dismissOutside);
         stopTotals();
         stop?.();
     };
@@ -827,7 +765,7 @@ export function trailNumberField(number, open) {
     return form;
 }
 
-export function renderTrail(target, { detail, repository }, { get, back, fixFinding, fixOpenFindings, openSession, initialChange, openTrail }) {
+export function renderTrail(target, { detail, repository }, { get, back, fixFinding, fixOpenFindings, openSession, initialChange, initialFindingsStatus, openTrail }) {
     const root = node("article", null, "trail-detail");
     const header = node("div", null, "trail-header");
     const crumbs = node("div", null, "trail-bar trail-crumbs");
@@ -948,7 +886,7 @@ export function renderTrail(target, { detail, repository }, { get, back, fixFind
         }
         const project = detail.project?.reference;
         const stopFindings = renderFindings(findings, change, jurisdiction, get, fixFinding,
-            () => fixOpenFindings(`${project?.forge}/${project?.project}`, change));
+            () => fixOpenFindings(`${project?.forge}/${project?.project}`, change), initialFindingsStatus);
         const stopSessions = renderChangeSessions(sessions, change, get, openSession);
         const stopMemories = renderMemories(memories, change, jurisdiction, get);
         const stopActivity = renderActivity(activity, change, get);

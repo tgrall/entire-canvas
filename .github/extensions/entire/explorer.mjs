@@ -5,9 +5,13 @@ import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { readChangeMemories } from "./memories.mjs";
+import { readBrainCommand } from "./brain.mjs";
 
 const exec = promisify(execFile);
-const checkpointId = /^(?:[0-9a-f]{12}|[0-9A-HJKMNP-TV-Z]{26})$/i;
+export const checkpointId = /^(?:[0-9a-fA-F]{12}|[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26})$/;
+export const sessionId = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
+export const repositoryName = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/;
+export const positiveNumber = /^[1-9][0-9]*$/;
 const entireId = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
 async function run(command, args, cwd, timeout = 30000) {
@@ -18,11 +22,14 @@ async function run(command, args, cwd, timeout = 30000) {
         });
         return stdout;
     } catch (error) {
-        throw new Error(`${command} ${args.join(" ")}: ${String(error.stderr || error.message).trim()}`);
+        const failure = new Error(`${command} ${args.join(" ")}: ${String(error.stderr || error.stdout || error.message).trim()}`);
+        failure.code = error.code;
+        failure.stdout = error.stdout;
+        throw failure;
     }
 }
 
-async function locateEntire() {
+export async function locateEntire() {
     for (const candidate of ["entire", `${homedir()}/.local/bin/entire`, "/opt/homebrew/bin/entire", "/usr/local/bin/entire"]) {
         if (candidate === "entire") {
             try { await exec("which", [candidate]); return candidate; } catch { continue; }
@@ -69,7 +76,10 @@ export function createExplorer(repoPath, execute = run, cliPath) {
         if (!status || typeof status.enabled !== "boolean" || !Array.isArray(checkpoints)) {
             throw new Error("Entire returned an unrecognized status or checkpoint list.");
         }
-        return { repoPath, status, checkpoints, hosted: Boolean(hosted) };
+        return {
+            repoPath, status, checkpoints, hosted: Boolean(hosted),
+            project: hosted?.project, repository: hosted?.repo.split("/").at(-1),
+        };
     }
     async function read(route, params = {}) {
         if (route === "trail-activity") {
@@ -159,12 +169,20 @@ export function createExplorer(repoPath, execute = run, cliPath) {
                 ({ sessionId, displayName, customName, agent, model, checkpointCount, lastActivityAt, startedAt,
                     firstCommitAuthorUsername, firstCommitAuthorAvatarUrl }));
             return { items, facets: result.facets, cursor: result.next_cursor || undefined, incomplete: result.history_complete === false,
-                repository: hosted.repo.split("/").at(-1), repositoryId: info.id, jurisdiction: info.jurisdiction };
+                project: hosted.project, repository: hosted.repo.split("/").at(-1), repositoryId: info.id, jurisdiction: info.jurisdiction };
         }
         if (route === "hosted-session") {
-            const { id, repository, repositoryId, jurisdiction } = params;
-            if (typeof id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(id)
-                || !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(repository ?? "") || !entireId.test(repositoryId ?? "")) {
+            const { id } = params;
+            if (typeof id !== "string" || !sessionId.test(id)) throw new Error("Invalid hosted session reference.");
+            let { repository, repositoryId, jurisdiction } = params;
+            if (repository === undefined && repositoryId === undefined && jurisdiction === undefined) {
+                const info = await json(["api", "--to", "core", "/api/v1/repos/{repo_id}"], 45000);
+                repositoryId = info?.id;
+                jurisdiction = info?.jurisdiction;
+                const hosted = await remote();
+                repository = hosted?.repo.split("/").at(-1);
+            }
+            if (!repositoryName.test(repository ?? "") || !entireId.test(repositoryId ?? "")) {
                 throw new Error("Invalid hosted session reference.");
             }
             if (!/^[a-z][a-z0-9-]{0,31}$/.test(jurisdiction ?? "")) throw new Error("Invalid Entire jurisdiction.");
@@ -210,7 +228,8 @@ export function createExplorer(repoPath, execute = run, cliPath) {
             return { metadata, text };
         }
         if (route === "brain") return json(["brain", "status", "--json"]);
-        if (["trails", "trail", "change-activity", "change-sessions", "change-findings", "finding-status-page"].includes(route)) {
+        if (route === "brain-command") return readBrainCommand(entire, params.command, params.input);
+        if (["trails", "trail", "change-trail", "change-activity", "change-sessions", "change-findings", "finding-status-page"].includes(route)) {
             const hosted = await remote();
             if (!hosted) throw new Error("Trails require an entire:// origin.");
             const page = params.pageToken;
@@ -224,14 +243,22 @@ export function createExplorer(repoPath, execute = run, cliPath) {
                 return json(["trail", "list", "--project", hosted.project, "--repo", hosted.repo,
                     ...(status === "all" ? [] : ["--status", status]), "--json", ...paging], 45000);
             }
-            if (!/^[1-9][0-9]*$/.test(params.id ?? "")) throw new Error("Invalid trail number.");
+            if (!positiveNumber.test(params.id ?? "") || !Number.isSafeInteger(Number(params.id))) throw new Error("Invalid trail number.");
             const args = ["--project", hosted.project, "--json"];
             if (route === "trail") {
                 const detail = await json(["trail", "show", params.id, ...args], 45000);
                 if (detail?.number !== Number(params.id)) throw new Error("Entire returned an unrecognized trail.");
                 return { detail, repository: hosted.repo.split("/").at(-1) };
             }
-            if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(params.repository ?? "")) throw new Error("Invalid change repository.");
+            if (!repositoryName.test(params.repository ?? "")) throw new Error("Invalid change repository.");
+            if (route === "change-trail") {
+                const detail = await json(["trail", "show", `${params.repository}/${params.id}`, ...args], 45000);
+                if (!Number.isSafeInteger(detail?.number) || detail.number < 1 || !Array.isArray(detail.changes)
+                    || !detail.changes.some(change => change.repository === params.repository && change.number === Number(params.id))) {
+                    throw new Error("Entire returned an unrecognized change trail.");
+                }
+                return { detail, repository: hosted.repo.split("/").at(-1) };
+            }
             if (route === "change-sessions") {
                 const result = await json(["trail", "sessions", `${params.repository}/${params.id}`, ...args], 45000);
                 if (!Array.isArray(result?.sessions)) throw new Error("Entire returned an unrecognized trail session list.");

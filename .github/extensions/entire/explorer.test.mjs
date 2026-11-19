@@ -3,6 +3,15 @@ import { test } from "node:test";
 import { createExplorer, parseRemote } from "./explorer.mjs";
 import { findingDiffUrl } from "./finding-link.mjs";
 import { queueFindingPrompt, queueOpenFindingsPrompt } from "./finding-prompt.mjs";
+import { entireRepositoryUrl } from "./external-link.mjs";
+
+test("builds safe repository and item links for Entire.com", () => {
+    assert.equal(entireRepositoryUrl("gh/acme", "widget"), "https://entire.com/gh/acme/widget");
+    assert.equal(entireRepositoryUrl("et/team", "widget", "/trails/54"), "https://entire.com/et/team/widget/trails/54");
+    assert.equal(entireRepositoryUrl("gh/acme", "widget", "/session/session-1"), "https://entire.com/gh/acme/widget/session/session-1");
+    assert.equal(entireRepositoryUrl("gh/acme", "widget", "/../other"), null);
+    assert.equal(entireRepositoryUrl("https://evil.example/gh/acme", "widget"), null);
+});
 
 test("Fix open findings queues one scoped prompt with separate commits and verified resolutions", async () => {
     const sent = [];
@@ -221,10 +230,18 @@ test("trail detail and paginated change activity are read independently", async 
     assert.deepEqual(await explorer.read("trail", { id: "28" }), {
         detail: { number: 28, changes: [] }, repository: "widget",
     });
+
     assert.equal(calls.some(call => call[2] === "timeline"), false);
     await explorer.read("change-activity", { id: "12", repository: "other-repo", pageToken: "page=2" });
     assert.deepEqual(calls.at(-1), ["entire", "trail", "timeline", "other-repo/12", "--project", "gh/acme", "--json", "--limit", "20", "--page-token=page=2"]);
     await assert.rejects(explorer.read("change-activity", { id: "12", repository: "--repo" }), /Invalid change repository/);
+});
+
+test("change lookup rejects a returned trail that does not contain the requested change", async () => {
+    const { explorer, calls } = fixture();
+    await assert.rejects(explorer.read("change-trail", { id: "12", repository: "widget" }), /unrecognized change trail/);
+    assert.deepEqual(calls.at(-1), ["entire", "trail", "show", "widget/12", "--project", "gh/acme", "--json"]);
+    await assert.rejects(explorer.read("change-trail", { id: "9007199254740992", repository: "widget" }), /Invalid trail number/);
 });
 
 test("closed and all trail filters use the matching CLI arguments", async () => {

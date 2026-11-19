@@ -7,6 +7,8 @@
 <link rel="stylesheet" href="./trail.css">
 <link rel="stylesheet" href="./loader.css">
 <link rel="stylesheet" href="./sessions.css">
+<link rel="stylesheet" href="./filters.css">
+<link rel="stylesheet" href="./brain.css">
 <style>
 :root { --status-bar-color: var(--background-color-default, light-dark(#fff, #161b22)); color-scheme: light dark; --entire-black-display: block; --entire-white-display: none; }
 @media (prefers-color-scheme: dark) {
@@ -32,9 +34,15 @@ nav svg { flex: none; }
 nav button[aria-selected="true"] { border-color: var(--border-color-default, #d0d7de); font-weight: 600; }
 main { padding: 18px 20px; } .notice { margin: 0 0 14px; padding: 10px; border: 1px solid var(--border-color-default, #d0d7de); border-radius: 6px; }
 .error { color: var(--true-color-red, #cf222e); white-space: pre-wrap; overflow-wrap: anywhere; }
-.row { text-align: left; width: 100%; margin: 0 0 8px; padding: 10px 12px; display: block; }
+.row { width: 100%; margin: 0 0 8px; padding: 7px 8px 7px 12px; display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: 8px; }
+.row-main { min-width: 0; width: 100%; padding: 3px 4px; border: 0; text-align: left; }
+.row-main:hover, .row-main:focus-visible { background: transparent; color: inherit; }
 .row strong { display: block; overflow-wrap: anywhere; }
 .row .muted { display: block; margin-top: 3px; }
+.entire-external-link { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 5px; color: var(--text-color-muted, #656d76); text-decoration: none; font-size: 13px; line-height: 1; }
+.entire-external-link:hover, .entire-external-link:focus-visible { color: var(--true-color-blue, #0969da); background: var(--true-color-blue-muted, #ddf4ff); }
+.brain-heading { display: flex; align-items: center; gap: 8px; }
+.brain-heading h2 { margin: 0; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--font-mono, monospace); }
 .back { margin-bottom: 14px; } .badge { display: inline-block; padding: 2px 6px; border: 1px solid var(--border-color-default, #d0d7de); border-radius: 12px; font-size: 11px; }
 </style>
@@ -109,14 +117,21 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--font-
 import { renderTrail, renderTrailList, trailNumberField } from "./trail-ui.mjs";
 import { createLoader } from "./loader.mjs";
 import { renderSessions } from "./sessions-ui.mjs";
+import { choiceFilter } from "./filter-ui.mjs";
+import { renderBrain } from "./brain-ui.mjs";
+import { entireExternalLink, entireRepositoryUrl } from "./external-link.mjs";
 const content = document.querySelector("#content");
 const repo = document.querySelector("#repository");
 const status = document.querySelector("#status");
 let overview, tab = "checkpoints", generation = 0;
 let trailStatus = "open", activeTrail, stopTrailPaging, hostedSession;
 let stopSessionPaging;
+let stopBrain;
 const sessionFilters = {};
+let checkpointAgent = "";
 function stopPaging() {
+    stopBrain?.();
+    stopBrain = undefined;
     stopTrailPaging?.();
     stopTrailPaging = undefined;
     stopSessionPaging?.();
@@ -140,13 +155,18 @@ function fixOpenFindings(project, change) {
 }
 function message(text, cls = "notice") { content.append(el("div", text, cls)); }
 function button(text, fn, cls) { const b = el("button", text, cls); b.addEventListener("click", fn); return b; }
-function item(title, detail, fn) {
-    const b = button("", fn, "row");
-    b.append(el("strong", title), el("span", detail, "muted"));
-    content.append(b);
+function item(title, detail, fn, target = content, externalUrl = entireRepositoryUrl(overview?.project, overview?.repository)) {
+    const row = el("div", null, "row");
+    const main = button("", fn, "row-main");
+    main.append(el("strong", title), el("span", detail, "muted"));
+    row.append(main);
+    const link = entireExternalLink(externalUrl);
+    if (link) row.append(link);
+    target.append(row);
 }
 function display(value) { return JSON.stringify(value, null, 2); }
 async function detail(title, route, params) {
+    stopPaging();
     const current = ++generation;
     content.replaceChildren(button("← Back", () => show(tab), "back"), el("h2", title), createLoader("Loading checkpoint"));
     try {
@@ -203,7 +223,7 @@ async function openHostedSession(selection) {
         content.append(button("Retry", () => openHostedSession(selection)));
     }
 }
-async function openTrail(number, initialChange) {
+async function openTrail(number, initialChange, initialFindingsStatus) {
     stopPaging();
     hostedSession = undefined;
     selectTab("trails");
@@ -218,12 +238,19 @@ async function openTrail(number, initialChange) {
     try {
         const result = await get("trail", { id: number });
         if (current !== generation) return;
-        stopTrailPaging = renderTrail(content, result, { get, back, fixFinding, fixOpenFindings, initialChange, openTrail,
+        stopTrailPaging = renderTrail(content, result, { get, back, fixFinding, fixOpenFindings, initialChange, initialFindingsStatus, openTrail,
             openSession: (id, change) => openHostedSession({ trail: number, change, params: {
                 id, repository: change.repository, repositoryId: change.repositoryId, jurisdiction: result.detail.project?.jurisdiction,
             } }),
         });
         window.scrollTo(0, 0);
+        if (initialFindingsStatus) {
+            const findings = content.querySelector(".trail-findings");
+            if (findings) {
+                findings.tabIndex = -1;
+                findings.focus();
+            }
+        }
     } catch (error) {
         if (current === generation) {
             content.lastChild.remove();
@@ -231,10 +258,32 @@ async function openTrail(number, initialChange) {
         }
     }
 }
-function checkpointRows(rows) {
+function checkpointRows(rows, target = content, agent = "") {
     const valid = rows.filter(row => row && typeof row.checkpoint_id === "string");
-    if (!valid.length) return message("No checkpoints found on this branch.");
-    for (const row of valid) item(row.message || row.checkpoint_id, [row.checkpoint_id, row.agent, row.date].filter(Boolean).join(" · "), () => detail(row.checkpoint_id, "checkpoint", { id: row.checkpoint_id }));
+    const matching = agent ? valid.filter(row => row.agent === agent) : valid;
+    if (!matching.length) {
+        target.append(el("div", agent ? "No checkpoints match this agent." : "No checkpoints found on this branch.", "notice"));
+    }
+    for (const row of matching) item(row.message || row.checkpoint_id, [row.checkpoint_id, row.agent, row.date].filter(Boolean).join(" · "), () => detail(row.checkpoint_id, "checkpoint", { id: row.checkpoint_id }), target);
+}
+function showCheckpoints(rows) {
+    const toolbar = el("div", null, "checkpoint-toolbar");
+    const results = el("div");
+    const agents = [...new Set(rows.map(row => row?.agent).filter(agent => typeof agent === "string" && agent.trim()))].sort();
+    if (!agents.includes(checkpointAgent)) checkpointAgent = "";
+    const choices = [["", "All agents"], ...agents.map(agent => [agent, agent])];
+    const filter = choiceFilter("Filter checkpoints by agent", choices, () => checkpointAgent, agent => {
+        checkpointAgent = agent;
+        update();
+    });
+    function update() {
+        filter.querySelector(".filter-trigger").setAttribute("aria-description", checkpointAgent || "All agents");
+        results.replaceChildren();
+        checkpointRows(rows, results, checkpointAgent);
+    }
+    toolbar.append(el("h2", "Checkpoints"), filter);
+    content.append(toolbar, results);
+    update();
 }
 async function show(next, localSessions = false) {
     stopPaging();
@@ -246,7 +295,7 @@ async function show(next, localSessions = false) {
     const current = ++generation;
     if (tab === "checkpoints") {
         if (!overview.status.enabled) message(`Entire is not enabled here${overview.status.error ? `: ${overview.status.error}` : "."}`);
-        checkpointRows(overview.checkpoints);
+        showCheckpoints(overview.checkpoints);
         return;
     }
     if (tab === "sessions") {
@@ -275,7 +324,7 @@ async function show(next, localSessions = false) {
                         ++generation;
                         content.replaceChildren(button("← Back", () => show("sessions", true), "back"), el("h2", row.last_prompt || row.session_id), el("pre", display(row)), el("h2", "Checkpoints"));
                         checkpointRows(overview.checkpoints.filter(cp => cp.session_id === row.session_id || (Array.isArray(cp.session_ids) && cp.session_ids.includes(row.session_id))));
-                    });
+                    }, content, entireRepositoryUrl(overview.project, overview.repository, `/session/${row.session_id}`));
                 }
             } catch (error) { if (current === generation) { content.replaceChildren(); if (overview.hosted) content.append(back()); message(error.message, "error"); } }
         }));
@@ -286,16 +335,10 @@ async function show(next, localSessions = false) {
         stopTrailPaging = renderTrailList(content, trailStatus, openTrail, status => {
             trailStatus = status;
             show("trails");
-        }, get);
+        }, get, overview.project, overview.repository);
         return;
     }
-    content.append(createLoader("Loading Brain status"));
-    try {
-        const result = await get(tab);
-        if (current !== generation) return;
-        content.replaceChildren();
-        content.append(el("h2", "Brain status"), el("pre", display(result)));
-    } catch (error) { if (current === generation) { content.replaceChildren(); message(error.message, "error"); } }
+    stopBrain = renderBrain(content, { get, overview });
 }
 async function refresh() {
     stopPaging();
@@ -314,7 +357,31 @@ async function refresh() {
 }
 document.querySelector("#refresh").addEventListener("click", refresh);
 for (const b of document.querySelectorAll("nav button")) b.addEventListener("click", () => show(b.dataset.tab));
-refresh();
+let navigationRevision = 0;
+const navigationError = el("div", null, "error");
+async function pollNavigation() {
+    try {
+        const { revision, command } = await get("navigation");
+        navigationError.remove();
+        if (command && revision > navigationRevision) {
+            navigationRevision = revision;
+            if (command.action === "open_trail" || command.action === "show_findings") {
+                await openTrail(command.number, command.change, command.action === "show_findings" ? command.status : undefined);
+            } else if (command.action === "open_session") {
+                await openHostedSession({ params: { id: command.sessionId } });
+            } else if (command.action === "open_checkpoint") {
+                selectTab("checkpoints");
+                await detail(command.id, "checkpoint", { id: command.id });
+            }
+        }
+    } catch (error) {
+        navigationError.textContent = `Canvas navigation unavailable: ${error.message}`;
+        if (!navigationError.isConnected) content.append(navigationError);
+    } finally {
+        setTimeout(pollNavigation, 750);
+    }
+}
+refresh().then(pollNavigation);
 </script>
 </body>
 </html>

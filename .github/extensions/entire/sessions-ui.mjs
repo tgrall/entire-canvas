@@ -1,5 +1,7 @@
 import { createLoader } from "./loader.mjs";
 import { timelineAvatar } from "./timeline.mjs";
+import { filterPopover, filterRow } from "./filter-ui.mjs";
+import { entireExternalLink, entireRepositoryUrl } from "./external-link.mjs";
 
 const dateLabel = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeZone: "UTC" });
 const catalog = [
@@ -36,8 +38,9 @@ function modelLabel(model) {
     return model?.replace(/^gpt-/i, "GPT-");
 }
 
-function sessionRow(session, open) {
-    const row = button(null, open, "session-row");
+function sessionRow(session, open, page) {
+    const row = node("div", null, "session-row");
+    const main = button(null, open, "session-row-main");
     const author = session.firstCommitAuthorUsername;
     const avatar = node("span", author?.[0]?.toUpperCase() || "?", "session-avatar");
     avatar.title = author || "Unknown author";
@@ -57,7 +60,13 @@ function sessionRow(session, open) {
     agent.dataset.agent = agentStyle(session.agent);
     const model = node("span", modelLabel(session.model), "session-model");
     const checkpoints = node("span", Number.isInteger(session.checkpointCount) ? count(session.checkpointCount, "checkpoint") : "", "session-checkpoints");
-    row.append(avatar, title, agent, model, checkpoints);
+    main.append(avatar, title, agent, model, checkpoints);
+    row.append(main);
+    const link = entireExternalLink(
+        entireRepositoryUrl(page.project, page.repository, `/session/${session.sessionId}`),
+        "Open session on Entire.com",
+    );
+    if (link) row.append(link);
     return row;
 }
 
@@ -66,23 +75,7 @@ export function renderSessions(target, { get, filters, openSession, openLocal })
     const toolbar = node("div", null, "session-toolbar");
     const title = node("h2", "All sessions");
     const chips = node("div", null, "session-chips");
-    const menu = node("details", null, "session-filters");
-    const trigger = node("summary");
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 16 16");
-    svg.setAttribute("width", "16");
-    svg.setAttribute("height", "16");
-    svg.setAttribute("aria-hidden", "true");
-    const lines = document.createElementNS(svg.namespaceURI, "path");
-    lines.setAttribute("d", "M2 4h12M4.5 8h7M7 12h2");
-    lines.setAttribute("stroke", "currentColor");
-    lines.setAttribute("stroke-linecap", "round");
-    svg.append(lines);
-    trigger.append(svg);
-    trigger.title = "Filter sessions";
-    trigger.setAttribute("aria-label", trigger.title);
-    const form = node("form");
-    menu.append(trigger, form);
+    const menu = filterPopover("Filter sessions", renderFilterMenu);
     toolbar.append(title, menu);
     const results = node("div");
     const status = node("div", null, "session-status muted");
@@ -97,62 +90,91 @@ export function renderSessions(target, { get, filters, openSession, openLocal })
     let request, cursor, facetOptions;
     const groups = new Map(), seen = new Set();
     const selected = key => filters[key] ?? "";
-    function updateFilters() {
-        const fields = catalog.map(([key, label, facet]) => {
-            const field = node("label", label);
-            const control = node(key === "branch" ? "input" : "select");
-            control.name = key;
-            if (key === "branch") {
-                control.placeholder = "Any branch";
-                control.maxLength = 512;
-            } else {
-                const choices = key === "isReview"
-                    ? [{ value: "true", label: "Review sessions" }, { value: "false", label: "Non-review sessions" }]
-                    : Array.isArray(facetOptions?.[facet]) ? facetOptions[facet] : [];
-                const options = new Map([["", "Any"], ...choices.flatMap(option => {
-                    if (typeof option === "string" && option) return [[option, key === "model" ? modelLabel(option) : option]];
-                    if (typeof option?.value === "string" && option.value) return [[option.value, option.label || option.value]];
-                    return [];
-                })]);
-                if (selected(key) && !options.has(selected(key))) options.set(selected(key), selected(key));
-                for (const [value, text] of options) {
-                    const option = node("option", text);
-                    option.value = value;
-                    control.append(option);
-                }
+    function optionsFor(key, facet) {
+        const choices = key === "isReview"
+            ? [{ value: "true", label: "Review sessions" }, { value: "false", label: "Non-review sessions" }]
+            : Array.isArray(facetOptions?.[facet]) ? facetOptions[facet] : [];
+        const options = new Map([["", "Any"], ...choices.flatMap(option => {
+            if (typeof option === "string" && option) return [[option, key === "model" ? modelLabel(option) : option]];
+            if (typeof option?.value === "string" && option.value) return [[option.value, option.label || option.value]];
+            return [];
+        })]);
+        if (selected(key) && !options.has(selected(key))) options.set(selected(key), selected(key));
+        return options;
+    }
+    function setFilter(key, value) {
+        if (value === selected(key)) return;
+        if (value) filters[key] = value;
+        else delete filters[key];
+        updateChips();
+        load();
+    }
+    function renderFilterMenu(panel, close, position) {
+        const categories = () => {
+            panel.setAttribute("aria-label", "Filter sessions");
+            panel.replaceChildren(...catalog.map(([key, label, facet]) =>
+                filterRow(label, () => showField(key, label, facet), { next: true })));
+            if (Object.keys(filters).length) {
+                panel.append(node("hr"), filterRow("Clear all filters", () => {
+                    close();
+                    for (const key of Object.keys(filters)) delete filters[key];
+                    updateChips();
+                    load();
+                }));
             }
-            control.value = selected(key);
-            field.append(control);
-            return field;
-        });
-        const apply = node("button", "Apply filters");
-        apply.type = "submit";
-        form.replaceChildren(...fields, apply);
+        };
+        function showField(key, label, facet) {
+            panel.setAttribute("aria-label", `Filter sessions by ${label.toLowerCase()}`);
+            const back = filterRow(`← ${label}`, () => {
+                categories();
+                position();
+                panel.children[catalog.findIndex(([id]) => id === key)].focus();
+            });
+            panel.replaceChildren(back, node("hr"));
+            const choose = value => {
+                close();
+                setFilter(key, value);
+            };
+            if (key === "branch") {
+                const form = node("form", null, "filter-text-form");
+                const field = node("label", "Branch name");
+                const input = node("input");
+                input.placeholder = "Any branch";
+                input.maxLength = 512;
+                input.value = selected(key);
+                field.append(input);
+                const apply = node("button", "Apply branch");
+                apply.type = "submit";
+                form.append(field, apply);
+                form.addEventListener("submit", event => {
+                    event.preventDefault();
+                    choose(input.value.trim());
+                });
+                panel.append(form);
+                position();
+                input.focus();
+            } else {
+                for (const [value, text] of optionsFor(key, facet)) {
+                    panel.append(filterRow(text, () => choose(value), { checked: value === selected(key) }));
+                }
+                position();
+                back.focus();
+            }
+        }
+        categories();
+    }
+    function updateChips() {
         chips.replaceChildren();
-        for (const [key, label] of catalog.filter(([key]) => selected(key))) {
-            const control = form.elements.namedItem(key);
-            const value = control.selectedOptions?.[0]?.textContent || selected(key);
+        for (const [key, label, facet] of catalog.filter(([key]) => selected(key))) {
+            const value = optionsFor(key, facet).get(selected(key));
             const chip = button(`${label}: ${value} ×`, () => {
-                delete filters[key];
-                updateFilters();
-                load();
+                setFilter(key, "");
+                menu.firstElementChild.focus();
             });
             chip.setAttribute("aria-label", `Remove ${label} filter: ${value}`);
             chips.append(chip);
         }
     }
-    form.addEventListener("submit", event => {
-        event.preventDefault();
-        for (const key of Object.keys(filters)) delete filters[key];
-        for (const [key, value] of new FormData(form)) if (value.trim()) filters[key] = value.trim();
-        menu.open = false;
-        trigger.focus();
-        updateFilters();
-        load();
-    });
-    menu.addEventListener("keydown", event => {
-        if (event.key === "Escape" && menu.open) { menu.open = false; trigger.focus(); }
-    });
 
     function append(page) {
         for (const session of page.items) {
@@ -173,7 +195,7 @@ export function renderSessions(target, { get, filters, openSession, openLocal })
             const group = groups.get(day);
             group.section.append(sessionRow(session, () => openSession({
                 id: session.sessionId, repository: page.repository, repositoryId: page.repositoryId, jurisdiction: page.jurisdiction,
-            })));
+            }), page));
             group.total.textContent = count(++group.size, "session");
         }
     }
@@ -194,11 +216,9 @@ export function renderSessions(target, { get, filters, openSession, openLocal })
             if (current.signal.aborted) return;
             if (token && page.cursor === token) throw new Error("Entire returned the same page cursor.");
             append(page);
-            if (!token && page.facets && !menu.open) {
-                facetOptions ??= page.facets;
-                updateFilters();
-            } else if (page.facets) {
-                facetOptions ??= page.facets;
+            if (page.facets && !facetOptions) {
+                facetOptions = page.facets;
+                updateChips();
             }
             cursor = page.cursor;
             more.hidden = !cursor;
@@ -209,8 +229,7 @@ export function renderSessions(target, { get, filters, openSession, openLocal })
             status.replaceChildren(node("p", error.message, "error"), button("Retry", () => load(token)));
         }
     }
-    menu.addEventListener("toggle", () => { if (!menu.open) updateFilters(); });
-    updateFilters();
+    updateChips();
     load();
     return () => request?.abort();
 }
