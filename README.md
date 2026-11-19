@@ -1,6 +1,6 @@
 # Entire canvas
 
-A read-only Copilot canvas for browsing Entire checkpoints, local sessions, hosted trails and brain status. It uses the same Entire CLI primitives as [Entire for VS Code](https://github.com/entireio/entire-vscode), rather than accessing Entire's services directly.
+A read-only Copilot canvas for searching and browsing Entire checkpoints and sessions, hosted trails and brain status. It uses the same Entire CLI primitives as [Entire for VS Code](https://github.com/entireio/entire-vscode), rather than accessing Entire's services directly.
 
 The header displays the Entire wordmark in black or white to match the Copilot theme.
 
@@ -27,6 +27,8 @@ Install the [Entire CLI](https://docs.entire.io/installation) (0.12.0 or later) 
 Checkpoints show the current branch's latest 100 results and their CLI detail. Use the filter icon to narrow those results by agent. Checkpoints, Sessions, Trails, and Findings share the same filter button and checked-option menu. Trails and hosted sessions require an `entire://` origin and a saved Entire login. Brain status requires the Entire brain plugin. Errors, including a missing CLI or plugin, are displayed in the canvas.
 
 The **Sessions** tab groups hosted sessions by their last activity date (UTC) and shows each session's author avatar, agent, model, and checkpoint count when available. Filter by branch, author, agent, model, or review sessions, and use **Load more** for older results. **Local sessions** still requires an explicit load, because `entire session list` can prune session state idle for more than seven days.
+
+The **Search** tab runs `entire search "<q>" --json --compact`, scoped to the configured repository. Use inline `author:`, `date:week` / `date:month`, and `branch:` filters, or the labeled filter fields. It requires Entire login and a CLI version supporting compact search. Ranked results show their type, ID, author, date, branch, and available match snippets. Checkpoint and commit hits open checkpoint detail; session hits open session detail. **Back to search** restores the results. **Send to Copilot** queues the top five result IDs (or all when fewer), with their types, repositories, and query context, for read-only investigation in the current conversation. It does not modify Entire data.
 
 The **Brain** tab summarizes memories, documents, conversations, freshness, source coverage, and background update status. Run `overview`, `brief`, `query`, `get`, or `multi-get` using the command form; results are displayed as readable records, with missing IDs explicitly reported alongside partial results. These commands require the Entire Brain plugin and an existing brain.
 

@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="./sessions.css">
 <link rel="stylesheet" href="./filters.css">
 <link rel="stylesheet" href="./brain.css">
+<link rel="stylesheet" href="./search.css">
 <style>
 :root { --status-bar-color: var(--background-color-default, light-dark(#fff, #161b22)); color-scheme: light dark; --entire-black-display: block; --entire-white-display: none; }
 @media (prefers-color-scheme: dark) {
@@ -98,6 +99,11 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--font-
         <circle cx="18" cy="5" r="3"/>
       </svg>Trails
     </button>
+    <button data-tab="search" aria-selected="false">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>
+      </svg>Search
+    </button>
     <button data-tab="brain" aria-selected="false">
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M12 18V5"/>
@@ -119,6 +125,7 @@ import { createLoader } from "./loader.mjs";
 import { renderSessions } from "./sessions-ui.mjs";
 import { choiceFilter } from "./filter-ui.mjs";
 import { renderBrain } from "./brain-ui.mjs";
+import { renderSearch } from "./search-ui.mjs";
 import { entireExternalLink, entireRepositoryUrl } from "./external-link.mjs";
 const content = document.querySelector("#content");
 const repo = document.querySelector("#repository");
@@ -127,9 +134,13 @@ let overview, tab = "checkpoints", generation = 0;
 let trailStatus = "open", activeTrail, stopTrailPaging, hostedSession;
 let stopSessionPaging;
 let stopBrain;
+let stopSearch;
+const searchState = {};
 const sessionFilters = {};
 let checkpointAgent = "";
 function stopPaging() {
+    stopSearch?.();
+    stopSearch = undefined;
     stopBrain?.();
     stopBrain = undefined;
     stopTrailPaging?.();
@@ -168,7 +179,7 @@ function display(value) { return JSON.stringify(value, null, 2); }
 async function detail(title, route, params) {
     stopPaging();
     const current = ++generation;
-    content.replaceChildren(button("← Back", () => show(tab), "back"), el("h2", title), createLoader("Loading checkpoint"));
+    content.replaceChildren(button(tab === "search" ? "← Back to search" : "← Back", () => show(tab), "back"), el("h2", title), createLoader("Loading checkpoint"));
     try {
         const result = await get(route, params);
         if (current !== generation) return;
@@ -188,9 +199,11 @@ function selectTab(next) {
 async function openHostedSession(selection) {
     stopPaging();
     hostedSession = selection;
-    selectTab("sessions");
+    selectTab(selection.fromSearch ? "search" : "sessions");
     const current = ++generation;
-    const back = selection.trail
+    const back = selection.fromSearch
+        ? button("← Back to search", () => show("search"), "back")
+        : selection.trail
         ? button("← Back to trail", () => openTrail(selection.trail, selection.change), "back")
         : button("← All sessions", () => show("sessions"), "back");
     const heading = el("h2", "Session");
@@ -296,6 +309,14 @@ async function show(next, localSessions = false) {
     if (tab === "checkpoints") {
         if (!overview.status.enabled) message(`Entire is not enabled here${overview.status.error ? `: ${overview.status.error}` : "."}`);
         showCheckpoints(overview.checkpoints);
+        return;
+    }
+    if (tab === "search") {
+        stopSearch = renderSearch(content, {
+            get, state: searchState,
+            openCheckpoint: id => detail(id, "checkpoint", { id }),
+            openSession: id => openHostedSession({ params: { id }, fromSearch: true }),
+        });
         return;
     }
     if (tab === "sessions") {

@@ -6,6 +6,7 @@ import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { readChangeMemories } from "./memories.mjs";
 import { readBrainCommand } from "./brain.mjs";
+import { searchArgs } from "./search.mjs";
 
 const exec = promisify(execFile);
 export const checkpointId = /^(?:[0-9a-fA-F]{12}|[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26})$/;
@@ -82,6 +83,18 @@ export function createExplorer(repoPath, execute = run, cliPath) {
         };
     }
     async function read(route, params = {}) {
+        if (route === "search") {
+            const result = await json(searchArgs(params), 90000);
+            if (!Array.isArray(result?.results) || !Number.isSafeInteger(result.total) || result.total < 0
+                || result.results.some(hit => !hit || typeof hit.id !== "string" || typeof hit.type !== "string"
+                    || typeof hit.repo !== "string"
+                    || (hit.type === "checkpoint" && !checkpointId.test(hit.id))
+                    || (hit.type === "commit" && !/^[0-9a-fA-F]{40}$/.test(hit.id))
+                    || (hit.type === "session" && !sessionId.test(hit.id)))) {
+                throw new Error("Entire returned unrecognized search results.");
+            }
+            return result;
+        }
         if (route === "trail-activity" || route === "trail-assignees") {
             const { id, jurisdiction, pageToken } = params;
             if (!/^[1-9][0-9]*$/.test(id ?? "") || !Number.isSafeInteger(Number(id))) throw new Error("Invalid trail number.");
@@ -231,8 +244,9 @@ export function createExplorer(repoPath, execute = run, cliPath) {
             return sessions;
         }
         if (route === "checkpoint") {
-            if (!checkpointId.test(params.id ?? "")) throw new Error("Invalid checkpoint ID.");
-            const args = ["checkpoint", "explain", "--checkpoint", params.id, "--no-pager"];
+            const commit = /^[0-9a-fA-F]{40}$/.test(params.id ?? "");
+            if (!commit && !checkpointId.test(params.id ?? "")) throw new Error("Invalid checkpoint ID.");
+            const args = ["checkpoint", "explain", commit ? "--commit" : "--checkpoint", params.id, "--no-pager"];
             const [metadata, text] = await Promise.all([json([...args, "--json"], 45000), entire(args, 45000)]);
             return { metadata, text };
         }

@@ -6,6 +6,7 @@ import { createExplorer, locateEntire } from "./explorer.mjs";
 import { createBrainViewer, shellQuote } from "./brain.mjs";
 import { queueFindingPrompt, queueOpenFindingsPrompt } from "./finding-prompt.mjs";
 import { createNavigation, navigationActions } from "./navigation.mjs";
+import { createSearchQueue } from "./search.mjs";
 
 const servers = new Map();
 // TODO : HARD CODED PATH TGRALL
@@ -31,6 +32,8 @@ const assets = new Map(await Promise.all([
     ["filters.css", "filters.css", "text/css"],
     ["brain-ui.mjs", "brain-ui.mjs", "text/javascript"],
     ["brain.css", "brain.css", "text/css"],
+    ["search-ui.mjs", "search-ui.mjs", "text/javascript"],
+    ["search.css", "search.css", "text/css"],
     ["loader.mjs", "loader.mjs", "text/javascript"],
     ["loader.css", "loader.css", "text/css"],
     ["markdown.mjs", "markdown.mjs", "text/javascript"],
@@ -40,6 +43,7 @@ const assets = new Map(await Promise.all([
 async function startServer(repoPath, send) {
     const explorer = createExplorer(repoPath);
     const navigation = createNavigation(explorer);
+    const search = createSearchQueue((route, params) => explorer.read(route, params), send);
     const token = randomBytes(24).toString("hex");
     const server = createServer(async (req, res) => {
         const url = new URL(req.url, "http://localhost");
@@ -50,6 +54,27 @@ async function startServer(repoPath, send) {
             return;
         }
         const route = url.pathname.slice(token.length + 2);
+        if (route === "search" || route === "send-search") {
+            res.setHeader("Content-Type", "application/json; charset=utf-8");
+            try {
+                const params = Object.fromEntries(url.searchParams);
+                if (route === "send-search") {
+                    const { status, body } = await search.queue(req, params);
+                    res.writeHead(status).end(JSON.stringify(body));
+                } else if (req.method === "GET") {
+                    res.end(JSON.stringify(await search.search(params)));
+                } else {
+                    res.writeHead(405).end(JSON.stringify({ error: "Use GET to search." }));
+                }
+            } catch (error) {
+                res.writeHead(route === "send-search" ? 502 : 400).end(JSON.stringify({
+                    error: route === "send-search"
+                        ? "Copilot did not confirm that the prompt was queued. Check the conversation before retrying."
+                        : error.message,
+                }));
+            }
+            return;
+        }
         if (route === "navigation" && req.method === "GET") {
             res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" })
                 .end(JSON.stringify(navigation.snapshot()));
@@ -140,7 +165,7 @@ async function startServer(repoPath, send) {
 const canvas = createCanvas({
     id: "entire",
     displayName: "Entire",
-    description: "Browse Entire checkpoints, sessions, trails, findings, and brain status; navigate it with its open_trail, open_session, open_checkpoint, and show_findings actions.",
+    description: "Search and browse Entire checkpoints and sessions; explore trails, findings, and brain status with native detail navigation.",
     inputSchema: {
         type: "object",
         properties: {},

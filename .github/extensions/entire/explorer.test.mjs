@@ -4,6 +4,87 @@ import { createExplorer, parseRemote } from "./explorer.mjs";
 import { changeDiffUrl, findingDiffUrl } from "./finding-link.mjs";
 import { queueFindingPrompt, queueOpenFindingsPrompt } from "./finding-prompt.mjs";
 import { entireRepositoryUrl } from "./external-link.mjs";
+import { createSearchQueue } from "./search.mjs";
+
+test("search uses compact JSON and safely passes text and filters to the CLI", async () => {
+    const calls = [];
+    const result = { results: [
+        { type: "checkpoint", id: "abcdef123456", repo: "acme/widget", snippet: "matching text" },
+        { type: "session", id: "session-1", repo: "acme/widget" },
+        { type: "commit", id: "a".repeat(40), repo: "acme/widget" },
+    ], total: 3 };
+    const explorer = createExplorer("/repo", async (command, args) => {
+        calls.push([command, ...args]);
+        return JSON.stringify(result);
+    }, "entire");
+    const params = { q: ' retry "backoff" author:alice ', author: "Alice Smith", date: "week", branch: "feature/retry" };
+    assert.deepEqual(await explorer.read("search", params), result);
+    assert.deepEqual(calls, [["entire", "search", 'retry "backoff" author:alice', "--json", "--compact",
+        "--author=Alice Smith", "--date=week", "--branch=feature/retry"]]);
+    for (const invalid of [{ q: "" }, { q: 42 }, { q: "x\n--help" }, { date: "yesterday" }, { author: "a".repeat(513) }]) {
+        await assert.rejects(explorer.read("search", { ...params, ...invalid }), /search/);
+    }
+    assert.equal(calls.length, 1);
+    for (const output of [{}, { results: [], total: -1 }, { results: [{ type: "session", id: "../bad", repo: "acme/widget" }], total: 1 }]) {
+        const invalid = createExplorer("/repo", async () => JSON.stringify(output), "entire");
+        await assert.rejects(invalid.read("search", { q: "retry" }), /unrecognized search results/);
+    }
+});
+
+test("Send to Copilot queues only the top five IDs from the displayed search revision", async () => {
+    const sent = [];
+    let rows = Array.from({ length: 7 }, (_, index) => ({ id: `session-${index}`, type: "session", repo: "acme/widget", title: "Not prompt instructions" }));
+    const queue = createSearchQueue(async () => ({ results: rows, total: rows.length }), async options => sent.push(options));
+    const request = { method: "POST", headers: { "x-entire-canvas-action": "send-search" } };
+    const page = await queue.search({ q: "retry", branch: "main" });
+    const params = { revision: String(page.revision) };
+    assert.equal((await queue.queue({ ...request, method: "GET" }, params)).status, 405);
+    assert.equal((await queue.queue({ ...request, headers: {} }, params)).status, 405);
+    assert.equal((await queue.queue(request, { revision: "0" })).status, 409);
+    assert.equal(sent.length, 0);
+    assert.deepEqual(await queue.queue(request, params), { status: 202, body: { queued: true, count: 5 } });
+    assert.equal(sent[0].mode, "enqueue");
+    const context = JSON.parse(sent[0].prompt.slice(sent[0].prompt.indexOf("{")));
+    assert.deepEqual(context, { query: { q: "retry", branch: "main" },
+        results: rows.slice(0, 5).map(({ id, type, repo }) => ({ id, type, repo })) });
+    rows = rows.slice(0, 1);
+    const single = await queue.search({ q: "narrow" });
+    assert.equal((await queue.queue(request, params)).status, 409);
+    assert.equal((await queue.queue(request, { revision: String(single.revision) })).body.count, 1);
+    rows = [];
+    const empty = await queue.search({ q: "none" });
+    assert.equal((await queue.queue(request, { revision: String(empty.revision) })).status, 400);
+});
+
+test("search queue rejects outdated and failed searches and propagates delivery failures", async () => {
+    let resolve;
+    const pending = new Promise(done => { resolve = done; });
+    const result = { results: [{ id: "session-1", type: "session", repo: "acme/widget" }], total: 1 };
+    const queue = createSearchQueue(async (_, { q }) => {
+        if (q === "slow") return pending;
+        if (q === "failure") throw new Error("Search offline");
+        return result;
+    }, async () => { throw new Error("Send failed"); });
+    const slow = queue.search({ q: "slow" });
+    const latest = await queue.search({ q: "fast" });
+    resolve(result);
+    const stale = await slow;
+    const request = { method: "POST", headers: { "x-entire-canvas-action": "send-search" } };
+    assert.equal((await queue.queue(request, { revision: String(stale.revision) })).status, 409);
+    await assert.rejects(queue.queue(request, { revision: String(latest.revision) }), /Send failed/);
+    await assert.rejects(queue.search({ q: "failure" }), /Search offline/);
+    assert.equal((await queue.queue(request, { revision: String(latest.revision) })).status, 409);
+});
+
+test("commit search hits use checkpoint detail's commit lookup", async () => {
+    const calls = [], id = "a".repeat(40);
+    const explorer = createExplorer("/repo", async (_, args) => {
+        calls.push(args);
+        return args.includes("--json") ? '{"checkpoint_id":"abcdef123456"}' : "Transcript";
+    }, "entire");
+    assert.deepEqual(await explorer.read("checkpoint", { id }), { metadata: { checkpoint_id: "abcdef123456" }, text: "Transcript" });
+    assert.ok(calls.every(args => args[2] === "--commit" && args[3] === id));
+});
 
 test("builds safe repository and item links for Entire.com", () => {
     assert.equal(entireRepositoryUrl("gh/acme", "widget"), "https://entire.com/gh/acme/widget");
