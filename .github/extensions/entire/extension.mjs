@@ -30,6 +30,8 @@ const assets = new Map(await Promise.all([
     ["session-transcript.mjs", "session-transcript.mjs", "text/javascript"],
     ["session-transcript-ui.mjs", "session-transcript-ui.mjs", "text/javascript"],
     ["session-transcript.css", "session-transcript.css", "text/css"],
+    ...["claude", "gemini", "amp", "codex", "opencode", "copilot", "pi", "cursor", "droid", "kiro", "antigravity", "goose"]
+        .map(name => [`agent-${name}.svg`, `agent-${name}.svg`, "image/svg+xml"]),
     ["external-link.mjs", "external-link.mjs", "text/javascript"],
     ["filter-ui.mjs", "filter-ui.mjs", "text/javascript"],
     ["filters.css", "filters.css", "text/css"],

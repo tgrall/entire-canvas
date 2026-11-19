@@ -18,11 +18,16 @@
 .transcript-turn { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .transcript-row { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; align-items: start; }
 .transcript-avatar {
-    display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+    display: inline-grid; place-items: center; position: relative; overflow: hidden; width: 24px; height: 24px; border-radius: 50%;
     font: 600 11px/1 var(--font-sans, system-ui, sans-serif); color: var(--transcript-muted);
     background: var(--transcript-hover); border: 1px solid var(--transcript-border);
 }
 .transcript-avatar-user { color: var(--true-color-blue, #0969da); }
+.transcript-avatar:has(img) { color: transparent; }
+.transcript-avatar-agent:has(img) { background: var(--color-white, #fff); }
+.transcript-avatar-full:has(img) { background: transparent; }
+.transcript-avatar img { position: absolute; inset: 12.5%; width: 75%; height: 75%; object-fit: contain; }
+.transcript-avatar-user img, .transcript-avatar-full img { inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .transcript-avatar-checkpoint { border-color: transparent; background: transparent; }
 .transcript-avatar-activity { font-size: 15px; background: transparent; }
 .transcript-activity-toggle {

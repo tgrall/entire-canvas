@@ -88,6 +88,33 @@ const session = messages => ({
     session: { agent: "Agent" }, messages, checkpoints: [],
 });
 
+test("shows the session author's avatar and the agent's logo, with safe fallbacks", async t => {
+    const { target, elements } = fixture(t);
+    const data = session([
+        message("u", "user", "Start", "2025-01-01T00:00:00Z"),
+        message("a", "assistant", "Done", "2025-01-01T00:00:01Z"),
+    ]);
+    data.session = { agent: "Copilot CLI", authorUsername: "octocat" };
+    renderSessionTranscript(target, data, { get: async () => ({ subagents: [] }) });
+    await settle();
+    const [user, agent] = elements("transcript-avatar");
+    assert.equal(user.getAttribute("aria-label"), "octocat");
+    assert.equal(user.children[0].src, "https://avatars.githubusercontent.com/octocat?s=48");
+    assert.equal(agent.children[0].src, "./agent-copilot.svg");
+    user.children[0].events.error();
+    assert.equal(user.children.length, 0);
+    assert.equal(user.textContent, "O");
+
+    target.replaceChildren();
+    data.session = { agent: "External agent", authorUsername: "../unsafe" };
+    renderSessionTranscript(target, data, { get: async () => ({ subagents: [] }) });
+    const [unknownUser, unknownAgent] = elements("transcript-avatar");
+    assert.equal(unknownUser.textContent, "U");
+    assert.equal(unknownUser.children.length, 0);
+    assert.equal(unknownAgent.textContent, "E");
+    assert.equal(unknownAgent.children.length, 0);
+});
+
 test("groups intermediate messages and tool calls while keeping the final reply in order", async t => {
     const { target, elements, visible } = fixture(t);
     renderSessionTranscript(target, session([
@@ -153,7 +180,7 @@ test("keeps captured subagents visible, loads them on demand, and bulk-opens onl
         requests.push({ route, params });
         if (!params.subagentId) return new Promise(resolve => { resolveSubagents = resolve; });
         return Promise.resolve({
-            agent: "Agent", model: null, parsingWarning: null, handback: null, handbackMessages: [],
+            agent: "Claude Code", model: null, parsingWarning: null, handback: null, handbackMessages: [],
             messages: [
                 message("child-u", "user", "Child prompt", "2025-01-01T00:00:00Z"),
                 message("child-a", "assistant", "Child answer", "2025-01-01T00:00:01Z", [tool("child")]),
@@ -195,6 +222,9 @@ test("keeps captured subagents visible, loads them on demand, and bulk-opens onl
     await settle();
     assert.equal(requests.length, 2);
     assert.equal(requests[1].params.subagentId, "child-agent");
+    const childRows = elements("transcript-subagent-body")[0].all().filter(element => element.className.split(" ").includes("transcript-avatar-agent"));
+    assert.ok(childRows.length >= 2);
+    assert.ok(childRows.every(element => element.children[0]?.src === "./agent-claude.svg"));
     const childGroup = elements("transcript-activity-toggle")[1];
     const textOnlyGroup = elements("transcript-activity-toggle")[2];
     const childCall = elements("transcript-tool-toggle").find(call => call.textContent.includes("run child"));

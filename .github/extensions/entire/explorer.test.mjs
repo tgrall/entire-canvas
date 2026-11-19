@@ -335,10 +335,13 @@ test("session transcript reads the hosted transcript and orders deduplicated mes
     assert.deepEqual(calls, [["api", "--jurisdiction", "us", `/api/v1/repos/${repositoryId}/sessions/${id}/transcript`]]);
     assert.deepEqual(result.messages.map(message => [message.id, message.content]), [["m1", "fix it"], ["m2", "done"]]);
     assert.equal(result.session.displayName, "Fix login");
+    assert.equal(result.session.authorUsername, "hidden");
     assert.equal(Object.hasOwn(result.session, "prompt"), false);
     assert.deepEqual(result.checkpoints.map(checkpoint => checkpoint.checkpointId), ["abc123"]);
     assert.equal(Object.hasOwn(result.checkpoints[0], "authorUsername"), false);
     assert.equal(result.parsingWarning, "partial");
+    response.checkpoints = [];
+    assert.equal((await explorer.read("session-transcript", params)).session.authorUsername, null);
     response = { status: "pending", sessionId: id };
     assert.deepEqual(await explorer.read("session-transcript", params), {
         id, url: `https://entire.com/gh/acme/widget/session/${id}`, repository: "widget", repositoryId, jurisdiction: "us", status: "pending",

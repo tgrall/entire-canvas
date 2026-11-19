@@ -263,6 +263,7 @@ export function createExplorer(repoPath, execute = run, cliPath) {
                     agent: pick(session.agent, "string") ?? pick(result.sessions[0]?.agent, "string"),
                     model: pick(session.model, "string"), steps: pick(session.steps, "number"),
                     checkpointCount: pick(session.checkpointCount, "number"), createdAt: pick(session.createdAt, "string"),
+                    authorUsername: pick(result.checkpoints?.[0]?.authorUsername, "string"),
                 },
                 messages: orderSessionMessages(result.sessions),
                 checkpoints: (Array.isArray(result.checkpoints) ? result.checkpoints : [])

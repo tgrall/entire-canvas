@@ -1,5 +1,6 @@
 import { renderMarkdown } from "./markdown.mjs";
 import { createLoader } from "./loader.mjs";
+import { timelineAvatar } from "./timeline.mjs";
 import {
     editDiffLines, formatToolInput, formatToolResult, groupIntoTurns, hasDisplayableResult, hasEditDiff, hasToolCallDetail,
     indexSubagents, launchKey, launchResultHandback, nestedSubagents, subagentLaunchArguments, tagWrappedPrompt,
@@ -61,6 +62,46 @@ function disclosure(title, build, open = false) {
 }
 function agentInitial(agent) {
     return (agent || "A").trim()[0]?.toUpperCase() || "A";
+}
+
+const agents = new Set(["claude", "gemini", "amp", "codex", "opencode", "copilot", "pi", "cursor", "droid", "kiro", "antigravity", "goose"]);
+const factoryAliases = new Set(["factory", "factoryai", "factorydroid", "factoryaidroid"]);
+function agentId(agent) {
+    const name = (agent ?? "").trim().toLowerCase();
+    const stripped = name.replace(/[- ](code|cli)$/, "");
+    for (const candidate of [name, name.replace(/[- ]/g, ""), stripped, stripped.replace(/[- ]/g, "")]) {
+        if (agents.has(candidate)) return candidate;
+    }
+    return factoryAliases.has(name.replace(/[- ]/g, "")) ? "droid" : null;
+}
+
+function avatar(label, initial, cls, src) {
+    const wrapper = node("span", initial, `transcript-avatar ${cls}`);
+    wrapper.title = label;
+    wrapper.setAttribute("role", "img");
+    wrapper.setAttribute("aria-label", label);
+    if (src) {
+        const image = node("img");
+        image.alt = "";
+        image.src = src;
+        image.loading = "lazy";
+        image.referrerPolicy = "no-referrer";
+        image.addEventListener("error", () => image.remove(), { once: true });
+        wrapper.append(image);
+    }
+    return wrapper;
+}
+
+function agentAvatar(agent) {
+    const id = agentId(agent);
+    return avatar(agent || "Agent", agentInitial(agent), `transcript-avatar-agent${id === "kiro" ? " transcript-avatar-full" : ""}`,
+        id ? `./agent-${id}.svg` : null);
+}
+
+function userAvatar(author) {
+    const valid = typeof author === "string" && /^[a-z0-9](?:[a-z0-9-]{0,38})$/i.test(author);
+    const src = valid ? timelineAvatar(`https://avatars.githubusercontent.com/${encodeURIComponent(author)}?s=48`) : null;
+    return avatar(valid ? author : "User", valid ? author[0].toUpperCase() : "U", "transcript-avatar-user", src);
 }
 
 function editDiff(toolCall) {
@@ -148,7 +189,8 @@ function subagentPanel(toolCall, summary, ctx) {
             if (transcript.parsingWarning) region.append(node("div", transcript.parsingWarning, "notice"));
             const messages = withSynthesizedLaunches(transcript.messages, nested);
             if (messages.length) {
-                region.append(renderTimeline(messages, [], { ...ctx, model: transcript.model ?? ctx.model }, transcript.agent || summary.agent));
+                const nestedAgent = transcript.agent || summary.agent || ctx.agent || "Agent";
+                region.append(renderTimeline(messages, [], { ...ctx, model: transcript.model ?? ctx.model, agent: nestedAgent, userAgent: nestedAgent }, nestedAgent));
             } else region.append(node("p", "This subagent recorded no messages.", "muted"));
             const handback = handbackSection(transcript);
             if (handback) region.append(handback);
@@ -211,9 +253,9 @@ function toolCallRow(toolCall, ctx) {
     return row;
 }
 
-function userRow(message, turn) {
+function userRow(message, turn, ctx) {
     const row = node("div", null, "transcript-row transcript-user");
-    row.append(node("span", "U", "transcript-avatar transcript-avatar-user"));
+    row.append(ctx.userAgent ? agentAvatar(ctx.userAgent) : userAvatar(ctx.authorUsername));
     const card = node("div", null, "transcript-prompt");
     const content = message.content.trim();
     const skill = message.skillInvocation;
@@ -239,9 +281,7 @@ function userRow(message, turn) {
 
 function assistantRow(message, agent, ctx) {
     const row = node("div", null, "transcript-row transcript-assistant");
-    const avatar = node("span", agentInitial(agent), "transcript-avatar");
-    avatar.title = agent || "Agent";
-    row.append(avatar);
+    row.append(agentAvatar(agent));
     const body = node("div", null, "transcript-reply");
     const content = message.content.trim();
     if (content) body.append(markdown(content));
@@ -272,7 +312,7 @@ function checkpointRow(checkpoint) {
 
 function renderTurn(item, agent, ctx) {
     const turn = node("section", null, "transcript-turn");
-    if (item.userMessage) turn.append(userRow(item.userMessage, item));
+    if (item.userMessage) turn.append(userRow(item.userMessage, item, ctx));
 
     const messages = item.assistantMessages;
     const finalResponse = messages.findLastIndex(message => message.content.trim() || message.imageCount);
@@ -367,6 +407,7 @@ export function renderSessionTranscript(target, data, { get }) {
     const agent = data.session?.agent ?? null;
     const ctx = {
         get, alive: () => alive, rows: new Map(), groups: new Set(), subagents: new Map(), model: data.session?.model ?? null,
+        agent, authorUsername: data.session?.authorUsername ?? null,
         isBulkExpanded: () => expandedAll,
         ref: { id: data.id, repository: data.repository, repositoryId: data.repositoryId, jurisdiction: data.jurisdiction },
     };
