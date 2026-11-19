@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { readChangeMemories } from "./memories.mjs";
 import { readBrainCommand } from "./brain.mjs";
 import { searchArgs } from "./search.mjs";
+import { orderSessionMessages } from "./session-transcript.mjs";
 
 const exec = promisify(execFile);
 export const checkpointId = /^(?:[0-9a-fA-F]{12}|[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26})$/;
@@ -14,11 +15,22 @@ export const sessionId = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
 export const repositoryName = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/;
 export const positiveNumber = /^[1-9][0-9]*$/;
 const entireId = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+const nullableString = value => (typeof value === "string" ? value : null);
+const subagentSummary = summary => ({
+    subagentId: summary.subagentId,
+    toolUseId: nullableString(summary.toolUseId),
+    parentToolUseId: nullableString(summary.parentToolUseId),
+    agent: nullableString(summary.agent),
+    taskDescription: nullableString(summary.taskDescription),
+    startedAt: nullableString(summary.startedAt),
+    lastActivityAt: nullableString(summary.lastActivityAt),
+    checkpointCount: Number.isSafeInteger(summary.checkpointCount) ? summary.checkpointCount : null,
+});
 
 async function run(command, args, cwd, timeout = 30000) {
     try {
         const { stdout } = await exec(command, args, {
-            cwd, timeout, maxBuffer: 8 * 1024 * 1024,
+            cwd, timeout, maxBuffer: 64 * 1024 * 1024,
             env: { ...process.env, GIT_TERMINAL_PROMPT: "0", NO_COLOR: "1" },
         });
         return stdout;
@@ -67,6 +79,38 @@ export function createExplorer(repoPath, execute = run, cliPath) {
             if (/No such remote ['"]origin['"]/.test(error.message)) return null;
             throw error;
         }
+    }
+    // `entire api` exits non-zero with a JSON {error} body on HTTP failures; surface that message.
+    async function api(jurisdiction, path, timeout) {
+        try { return await json(["api", "--jurisdiction", jurisdiction, path], timeout); }
+        catch (error) {
+            let body;
+            try { body = JSON.parse(error.stdout); } catch { throw error; }
+            if (typeof body?.error !== "string") throw error;
+            const failure = new Error(body.error);
+            failure.code = error.code;
+            throw failure;
+        }
+    }
+    async function hostedSessionRef(params) {
+        const { id } = params;
+        if (typeof id !== "string" || !sessionId.test(id)) throw new Error("Invalid hosted session reference.");
+        let { repository, repositoryId, jurisdiction } = params;
+        if (repository === undefined && repositoryId === undefined && jurisdiction === undefined) {
+            const info = await json(["api", "--to", "core", "/api/v1/repos/{repo_id}"], 45000);
+            repositoryId = info?.id;
+            jurisdiction = info?.jurisdiction;
+            const hosted = await remote();
+            repository = hosted?.repo.split("/").at(-1);
+        }
+        if (!repositoryName.test(repository ?? "") || !entireId.test(repositoryId ?? "")) {
+            throw new Error("Invalid hosted session reference.");
+        }
+        if (!/^[a-z][a-z0-9-]{0,31}$/.test(jurisdiction ?? "")) throw new Error("Invalid Entire jurisdiction.");
+        const hosted = await remote();
+        if (!hosted) throw new Error("Hosted sessions require an entire:// origin.");
+        return { id, repository, repositoryId, jurisdiction, path: `/api/v1/repos/${repositoryId}/sessions/${id}`,
+            url: `https://entire.com/${hosted.project}/${repository}/session/${id}` };
     }
     async function overview() {
         const [status, checkpoints, hosted] = await Promise.all([
@@ -194,28 +238,96 @@ export function createExplorer(repoPath, execute = run, cliPath) {
                 project: hosted.project, repository: hosted.repo.split("/").at(-1), repositoryId: info.id, jurisdiction: info.jurisdiction };
         }
         if (route === "hosted-session") {
-            const { id } = params;
-            if (typeof id !== "string" || !sessionId.test(id)) throw new Error("Invalid hosted session reference.");
-            let { repository, repositoryId, jurisdiction } = params;
-            if (repository === undefined && repositoryId === undefined && jurisdiction === undefined) {
-                const info = await json(["api", "--to", "core", "/api/v1/repos/{repo_id}"], 45000);
-                repositoryId = info?.id;
-                jurisdiction = info?.jurisdiction;
-                const hosted = await remote();
-                repository = hosted?.repo.split("/").at(-1);
-            }
-            if (!repositoryName.test(repository ?? "") || !entireId.test(repositoryId ?? "")) {
-                throw new Error("Invalid hosted session reference.");
-            }
-            if (!/^[a-z][a-z0-9-]{0,31}$/.test(jurisdiction ?? "")) throw new Error("Invalid Entire jurisdiction.");
-            const hosted = await remote();
-            if (!hosted) throw new Error("Hosted sessions require an entire:// origin.");
-            const path = `/api/v1/repos/${repositoryId}/sessions/${id}`;
-            const result = await json(["api", "--jurisdiction", jurisdiction, "--method", "GET", path], 45000);
-            if (result?.sessionId !== id) throw new Error("Entire returned an unrecognized session.");
+            const ref = await hostedSessionRef(params);
+            const result = await json(["api", "--jurisdiction", ref.jurisdiction, "--method", "GET", ref.path], 45000);
+            if (result?.sessionId !== ref.id) throw new Error("Entire returned an unrecognized session.");
             const { displayName, agent, model, stepCount, checkpointCount, startedAt, lastActivityAt } = result;
-            return { id, displayName, agent, model, stepCount, checkpointCount, startedAt, lastActivityAt,
-                url: `https://entire.com/${hosted.project}/${repository}/session/${id}` };
+            return { id: ref.id, displayName, agent, model, stepCount, checkpointCount, startedAt, lastActivityAt, url: ref.url };
+        }
+        if (route === "session-transcript") {
+            const ref = await hostedSessionRef(params);
+            const result = await api(ref.jurisdiction, `${ref.path}/transcript`, 90000);
+            const base = { id: ref.id, url: ref.url, repository: ref.repository, repositoryId: ref.repositoryId, jurisdiction: ref.jurisdiction };
+            if (result?.sessionId !== ref.id) throw new Error("Entire returned an unrecognized session transcript.");
+            if (result.status === "pending" || result.status === "failed") return { ...base, status: result.status };
+            if (!Array.isArray(result.sessions) || result.sessions.some(session => !Array.isArray(session?.messages))) {
+                throw new Error("Entire returned an unrecognized session transcript.");
+            }
+            const session = result.session ?? {};
+            const pick = (value, type) => (typeof value === type ? value : null);
+            return {
+                ...base,
+                status: "complete",
+                session: {
+                    displayName: pick(session.displayName, "string"), customName: pick(session.customName, "string"),
+                    agent: pick(session.agent, "string") ?? pick(result.sessions[0]?.agent, "string"),
+                    model: pick(session.model, "string"), steps: pick(session.steps, "number"),
+                    checkpointCount: pick(session.checkpointCount, "number"), createdAt: pick(session.createdAt, "string"),
+                },
+                messages: orderSessionMessages(result.sessions),
+                checkpoints: (Array.isArray(result.checkpoints) ? result.checkpoints : [])
+                    .filter(checkpoint => typeof checkpoint?.checkpointId === "string" && typeof checkpoint.timestamp === "string")
+                    .map(({ checkpointId, commitSha, message, additions, deletions, filesChanged, timestamp }) =>
+                        ({ checkpointId, commitSha, message, additions, deletions, filesChanged, timestamp })),
+                tokenUsage: result.tokenUsage ?? null,
+                parsingWarning: result.sessions.map(session => session.parsingWarning).find(warning => typeof warning === "string") ?? null,
+            };
+        }
+        if (route === "session-subagents") {
+            const ref = await hostedSessionRef(params);
+            const { subagentId } = params;
+            if (subagentId !== undefined) {
+                if (typeof subagentId !== "string" || !subagentId || subagentId.length > 256 || subagentId === "." || subagentId === ".."
+                    || /[\\/\u0000-\u001f\u007f]/.test(subagentId)) {
+                    throw new Error("Invalid subagent reference.");
+                }
+                const result = await api(ref.jurisdiction, `${ref.path}/subagents/${encodeURIComponent(subagentId)}/transcript`, 90000);
+                if (result?.summary?.subagentId !== subagentId || !Array.isArray(result.transcript?.messages)) {
+                    throw new Error("Entire returned an unrecognized subagent transcript.");
+                }
+                const handbackMessages = Array.isArray(result.handbackMessages)
+                    ? result.handbackMessages.filter(message => typeof message?.text === "string")
+                        .map(({ kind, text, timestamp }) => ({ kind: String(kind ?? "message"), text, timestamp: timestamp ?? null }))
+                    : [];
+                return {
+                    summary: subagentSummary(result.summary),
+                    model: typeof result.model === "string" ? result.model : null,
+                    agent: typeof result.transcript.agent === "string" ? result.transcript.agent : null,
+                    messages: orderSessionMessages([result.transcript]),
+                    parsingWarning: typeof result.transcript.parsingWarning === "string" ? result.transcript.parsingWarning : null,
+                    handback: typeof result.handback?.text === "string" ? result.handback.text : null,
+                    handbackMessages,
+                    handbackIncomplete: result.handbackIncomplete === true,
+                };
+            }
+            const subagents = new Map();
+            const requested = new Set();
+            let cursor;
+            for (let page = 0; page < 50; page++) {
+                const query = new URLSearchParams({ limit: "200" });
+                if (cursor) query.set("cursor", cursor);
+                const result = await api(ref.jurisdiction, `${ref.path}/subagents?${query}`, 45000);
+                if (result?.sessionId !== ref.id || !Array.isArray(result.subagents)
+                    || result.subagents.some(summary => typeof summary?.subagentId !== "string")
+                    || (result.nextCursor != null && typeof result.nextCursor !== "string")) {
+                    throw new Error("Entire returned an unrecognized subagent list.");
+                }
+                for (const summary of result.subagents) {
+                    if (!subagents.has(summary.subagentId)) subagents.set(summary.subagentId, subagentSummary(summary));
+                }
+                if (!result.nextCursor) return { subagents: [...subagents.values()] };
+                if (requested.has(result.nextCursor)) throw new Error("Entire repeated a subagent page cursor.");
+                requested.add(result.nextCursor);
+                cursor = result.nextCursor;
+            }
+            throw new Error("Entire's subagent list did not end within 50 pages.");
+        }
+        if (route === "local-session") {
+            const { id } = params;
+            if (typeof id !== "string" || !sessionId.test(id)) throw new Error("Invalid session ID.");
+            const result = await json(["session", "info", id, "--json"], 45000);
+            if (result?.session_id !== id) throw new Error("Entire returned unrecognized session info.");
+            return result;
         }
         if (route === "finding-discussion") {
             const { id, repositoryId, discussionId, jurisdiction } = params;

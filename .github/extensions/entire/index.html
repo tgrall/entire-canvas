@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="./filters.css">
 <link rel="stylesheet" href="./brain.css">
 <link rel="stylesheet" href="./search.css">
+<link rel="stylesheet" href="./session-transcript.css">
 <style>
 :root { --status-bar-color: var(--background-color-default, light-dark(#fff, #161b22)); color-scheme: light dark; --entire-black-display: block; --entire-white-display: none; }
 @media (prefers-color-scheme: dark) {
@@ -126,6 +127,7 @@ import { renderSessions } from "./sessions-ui.mjs";
 import { choiceFilter } from "./filter-ui.mjs";
 import { renderBrain } from "./brain-ui.mjs";
 import { renderSearch } from "./search-ui.mjs";
+import { renderSessionTranscript, renderLocalSession } from "./session-transcript-ui.mjs";
 import { entireExternalLink, entireRepositoryUrl } from "./external-link.mjs";
 const content = document.querySelector("#content");
 const repo = document.querySelector("#repository");
@@ -135,10 +137,13 @@ let trailStatus = "open", activeTrail, stopTrailPaging, hostedSession;
 let stopSessionPaging;
 let stopBrain;
 let stopSearch;
+let stopTranscript;
 const searchState = {};
 const sessionFilters = {};
 let checkpointAgent = "";
 function stopPaging() {
+    stopTranscript?.();
+    stopTranscript = undefined;
     stopSearch?.();
     stopSearch = undefined;
     stopBrain?.();
@@ -212,23 +217,11 @@ async function openHostedSession(selection) {
     heading.focus();
     window.scrollTo(0, 0);
     try {
-        const session = await get("hosted-session", selection.params);
+        const transcript = await get("session-transcript", selection.params);
         if (current !== generation) return;
         content.lastChild.remove();
-        heading.textContent = session.displayName || "Untitled session";
-        const metadata = el("dl");
-        for (const [label, value] of [
-            ["Session ID", session.id], ["Agent", session.agent], ["Model", session.model],
-            ["Steps", session.stepCount], ["Checkpoints", session.checkpointCount],
-            ["Started", session.startedAt], ["Last activity", session.lastActivityAt],
-        ]) {
-            if (value != null && value !== "") metadata.append(el("dt", label), el("dd", value));
-        }
-        const link = el("a", "Open session in Entire");
-        link.href = session.url;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        content.append(metadata, link);
+        heading.textContent = transcript.session?.customName || transcript.session?.displayName || "Untitled session";
+        stopTranscript = renderSessionTranscript(content, transcript, { get });
     } catch (error) {
         if (current !== generation) return;
         content.lastChild.remove();
@@ -270,6 +263,26 @@ async function openTrail(number, initialChange, initialFindingsStatus) {
             message(error.message, "error");
         }
     }
+}
+async function openLocalSession(row) {
+    stopPaging();
+    const current = ++generation;
+    const heading = el("h2", row.last_prompt || row.session_id);
+    content.replaceChildren(button("← Back", () => show("sessions", true), "back"), heading, createLoader("Loading session"));
+    window.scrollTo(0, 0);
+    try {
+        const info = await get("local-session", { id: row.session_id });
+        if (current !== generation) return;
+        content.lastChild.remove();
+        renderLocalSession(content, info);
+    } catch (error) {
+        if (current !== generation) return;
+        content.lastChild.remove();
+        message(error.message, "error");
+        content.append(button("Retry", () => openLocalSession(row)));
+    }
+    content.append(el("h2", "Checkpoints"));
+    checkpointRows(overview.checkpoints.filter(cp => cp.session_id === row.session_id || (Array.isArray(cp.session_ids) && cp.session_ids.includes(row.session_id))));
 }
 function checkpointRows(rows, target = content, agent = "") {
     const valid = rows.filter(row => row && typeof row.checkpoint_id === "string");
@@ -341,11 +354,8 @@ async function show(next, localSessions = false) {
                 if (!rows.length) return message("No local sessions found.");
                 for (const row of rows) {
                     if (!row || !row.session_id) continue;
-                    item(row.last_prompt || row.session_id, [row.status, row.agent, row.last_active].filter(Boolean).join(" · "), () => {
-                        ++generation;
-                        content.replaceChildren(button("← Back", () => show("sessions", true), "back"), el("h2", row.last_prompt || row.session_id), el("pre", display(row)), el("h2", "Checkpoints"));
-                        checkpointRows(overview.checkpoints.filter(cp => cp.session_id === row.session_id || (Array.isArray(cp.session_ids) && cp.session_ids.includes(row.session_id))));
-                    }, content, entireRepositoryUrl(overview.project, overview.repository, `/session/${row.session_id}`));
+                    item(row.last_prompt || row.session_id, [row.status, row.agent, row.last_active].filter(Boolean).join(" · "),
+                        () => openLocalSession(row), content, entireRepositoryUrl(overview.project, overview.repository, `/session/${row.session_id}`));
                 }
             } catch (error) { if (current === generation) { content.replaceChildren(); if (overview.hosted) content.append(back()); message(error.message, "error"); } }
         }));

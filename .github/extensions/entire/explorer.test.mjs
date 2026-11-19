@@ -310,6 +310,85 @@ test("hosted session lookup uses the selected repository and validates the retur
     await assert.rejects(explorer.read("hosted-session", params), /unrecognized session/);
 });
 
+test("session transcript reads the hosted transcript and orders deduplicated messages", async () => {
+    const id = "7dfc230d-58c8-4fc1-93f8-5758e788409f";
+    const repositoryId = "01KAB123450000000000000001";
+    const calls = [];
+    let response = {
+        status: "complete", sessionId: id, session: { displayName: "Fix login", agent: "Copilot", prompt: "hidden" },
+        sessions: [
+            { messages: [{ id: "m2", role: "assistant", content: "done", timestamp: "2025-01-01T00:00:02Z" }] },
+            { messages: [
+                { id: "m1", role: "user", content: "fix it", timestamp: "2025-01-01T00:00:01Z" },
+                { id: "m2", role: "assistant", content: "duplicate", timestamp: "2025-01-01T00:00:02Z" },
+            ], parsingWarning: "partial" },
+        ],
+        checkpoints: [{ checkpointId: "abc123", timestamp: "2025-01-01T00:00:03Z", authorUsername: "hidden" }, { checkpointId: 1 }],
+    };
+    const explorer = createExplorer("/repo", async (command, args) => {
+        if (command === "git") return "entire://host/gh/acme/widget";
+        calls.push(args);
+        return JSON.stringify(response);
+    }, "entire");
+    const params = { id, repositoryId, repository: "widget", jurisdiction: "us" };
+    const result = await explorer.read("session-transcript", params);
+    assert.deepEqual(calls, [["api", "--jurisdiction", "us", `/api/v1/repos/${repositoryId}/sessions/${id}/transcript`]]);
+    assert.deepEqual(result.messages.map(message => [message.id, message.content]), [["m1", "fix it"], ["m2", "done"]]);
+    assert.equal(result.session.displayName, "Fix login");
+    assert.equal(Object.hasOwn(result.session, "prompt"), false);
+    assert.deepEqual(result.checkpoints.map(checkpoint => checkpoint.checkpointId), ["abc123"]);
+    assert.equal(Object.hasOwn(result.checkpoints[0], "authorUsername"), false);
+    assert.equal(result.parsingWarning, "partial");
+    response = { status: "pending", sessionId: id };
+    assert.deepEqual(await explorer.read("session-transcript", params), {
+        id, url: `https://entire.com/gh/acme/widget/session/${id}`, repository: "widget", repositoryId, jurisdiction: "us", status: "pending",
+    });
+});
+
+test("session subagents paginate, validate IDs, and surface API errors", async () => {
+    const id = "7dfc230d-58c8-4fc1-93f8-5758e788409f";
+    const repositoryId = "01KAB123450000000000000001";
+    const path = `/api/v1/repos/${repositoryId}/sessions/${id}`;
+    const calls = [];
+    let pages;
+    const explorer = createExplorer("/repo", async (command, args) => {
+        if (command === "git") return "entire://host/gh/acme/widget";
+        calls.push(args.at(-1));
+        const url = args.at(-1);
+        if (url.includes("/transcript")) {
+            throw Object.assign(new Error("exit 1"), { stdout: JSON.stringify({ error: "subagent transcript is empty or was not captured" }) });
+        }
+        return JSON.stringify(pages.shift());
+    }, "entire");
+    const params = { id, repositoryId, repository: "widget", jurisdiction: "us" };
+    pages = [
+        { sessionId: id, subagents: [{ subagentId: "a", toolUseId: "tool-1" }], nextCursor: "c1" },
+        { sessionId: id, subagents: [{ subagentId: "a" }, { subagentId: "b" }], nextCursor: null },
+    ];
+    const { subagents } = await explorer.read("session-subagents", params);
+    assert.deepEqual(subagents.map(summary => summary.subagentId), ["a", "b"]);
+    assert.deepEqual(calls, [`${path}/subagents?limit=200`, `${path}/subagents?limit=200&cursor=c1`]);
+    pages = [{ sessionId: id, subagents: [], nextCursor: "c1" }, { sessionId: id, subagents: [], nextCursor: "c1" }];
+    await assert.rejects(explorer.read("session-subagents", params), /repeated a subagent page cursor/);
+    await assert.rejects(explorer.read("session-subagents", { ...params, subagentId: "../x" }), /Invalid subagent reference/);
+    calls.length = 0;
+    await assert.rejects(explorer.read("session-subagents", { ...params, subagentId: "agent 1" }), /^Error: subagent transcript is empty or was not captured$/);
+    assert.deepEqual(calls, [`${path}/subagents/agent%201/transcript`]);
+});
+
+test("local session detail reads entire session info as JSON", async () => {
+    const id = "7dfc230d-58c8-4fc1-93f8-5758e788409f";
+    const calls = [];
+    const explorer = createExplorer("/repo", async (command, args) => {
+        calls.push([command, ...args]);
+        return JSON.stringify({ session_id: id, agent: "Copilot", files_touched: ["a.js"] });
+    }, "entire");
+    await assert.rejects(explorer.read("local-session", { id: "--help" }), /Invalid session ID/);
+    const info = await explorer.read("local-session", { id });
+    assert.deepEqual(calls, [["entire", "session", "info", id, "--json"]]);
+    assert.deepEqual(info.files_touched, ["a.js"]);
+});
+
 test("trail detail and paginated change activity are read independently", async () => {
     const { explorer, calls } = fixture();
     assert.deepEqual(await explorer.read("trail", { id: "28" }), {
