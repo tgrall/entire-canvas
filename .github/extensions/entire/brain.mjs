@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
+export { shellQuote } from "./shell.mjs";
 
 export function brainArgs(command, input = "") {
     if (!["overview", "brief", "query", "get", "multi-get"].includes(command)) throw new Error("Unsupported Brain command.");
@@ -35,8 +36,6 @@ export async function readBrainCommand(entire, command, input) {
     try { return { data: JSON.parse(output) }; }
     catch { throw new Error("Entire returned invalid Brain JSON."); }
 }
-
-export const shellQuote = value => `'${value.replace(/'/g, "'\\''")}'`;
 
 export function createBrainViewer(repoPath, locate, launch = spawn, check = fetch) {
     let child, url, starting, stopping, lastError;

@@ -1,6 +1,7 @@
 import { createLoader } from "./loader.mjs";
 import { renderMarkdown } from "./markdown.mjs";
 import { entireExternalLink, entireRepositoryUrl } from "./external-link.mjs";
+import { renderSetup } from "./setup-ui.mjs";
 
 const node = (tag, text, cls) => {
     const el = document.createElement(tag);
@@ -92,7 +93,7 @@ const commands = [
 ];
 
 export function renderBrain(target, { get, overview }) {
-    let disposed = false, controller;
+    let disposed = false, controller, stopSetup;
     const view = node("section", null, "brain-view");
     const heading = node("div", null, "brain-heading");
     heading.append(node("h2", "Brain"));
@@ -137,7 +138,8 @@ export function renderBrain(target, { get, overview }) {
         input.placeholder = command.value === "get" ? "fact:..." : command.value === "multi-get" ? "fact:... doc:..." : "Describe what you need";
     });
     form.append(field, description, inputLabel, submit);
-    view.append(heading, info, tools, feedback, node("h3", "Explore the brain"), form, output);
+    const explore = node("h3", "Explore the brain");
+    view.append(heading, info, tools, feedback, explore, form, output);
     target.replaceChildren(view);
     async function post(route, data) {
         const response = await fetch(new URL(route, location.href), {
@@ -203,16 +205,30 @@ export function renderBrain(target, { get, overview }) {
         } finally { if (!disposed) submit.disabled = false; }
     });
     async function loadSummary() {
+        stopSetup?.();
+        stopSetup = undefined;
         info.replaceChildren(createLoader("Loading Brain summary"));
+        const ready = value => { for (const element of [tools, explore, form, output]) element.hidden = !value; };
         try {
             const data = await get("brain");
-            if (!disposed) info.replaceChildren(summary(data));
+            if (disposed) return;
+            if (data.brain?.manifest_state === "absent") {
+                ready(false);
+                stopSetup = renderSetup(info, { overview, get, section: "brain", onDone: loadSummary });
+            } else {
+                ready(true);
+                info.replaceChildren(summary(data));
+            }
         } catch (error) {
-            if (!disposed) info.replaceChildren(node("p", error.message, "error"), button("Retry", loadSummary));
+            if (disposed) return;
+            if (/unknown command ["']brain["']/i.test(error.message)) {
+                ready(false);
+                stopSetup = renderSetup(info, { overview, get, section: "brain", error: error.message, onDone: loadSummary });
+            } else info.replaceChildren(node("p", error.message, "error"), button("Retry", loadSummary));
         }
     }
     loadSummary();
     viewerState();
-    polling = setInterval(viewerState, 5000);
-    return () => { disposed = true; controller?.abort(); clearInterval(polling); };
+    const polling = setInterval(viewerState, 5000);
+    return () => { disposed = true; stopSetup?.(); controller?.abort(); clearInterval(polling); };
 }

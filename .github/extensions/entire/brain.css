@@ -8,7 +8,7 @@
 .brain-sources span { font-size: 12px; padding: 3px 8px; border: 1px solid var(--border-color-default, light-dark(#d0d7de, #30363d)); border-radius: 6px; }
 .brain-form { display: grid; gap: 10px; }
 .brain-form > label { display: grid; gap: 5px; font-size: 13px; }
-.brain-form > label[hidden], .brain-tools > [hidden] { display: none; }
+.brain-view [hidden] { display: none; }
 .brain-form :is(select, textarea) { width: 100%; padding: 8px; border: 1px solid var(--border-color-default, light-dark(#d0d7de, #30363d)); border-radius: 8px; color: inherit; background: var(--background-color-default, light-dark(#fff, #161b22)); font: inherit; }
 .brain-form textarea { resize: vertical; }
 .brain-form p { margin: 0; }

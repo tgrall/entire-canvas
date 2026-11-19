@@ -1,0 +1,87 @@
+import { shellQuote } from "./shell.mjs";
+
+export const setupActions = {
+    terminal: { title: "Project terminal", cli: false },
+    "install-homebrew": {
+        title: "Install Entire with Homebrew", cli: false,
+        confirmation: "Install the Entire CLI and Git remote helper on this Mac using Homebrew.",
+    },
+    "install-script": {
+        title: "Install Entire with the official script", cli: false,
+        confirmation: "Download and run Entire's installer from entire.com. It installs executables in ~/.local/bin.",
+    },
+    version: { title: "Check Entire installation" },
+    enable: { title: "Enable session tracking" },
+    agents: { title: "Connect Copilot CLI" },
+    session: { title: "Check the recorded session" },
+    login: { title: "Sign in to Entire" },
+    mirror: {
+        title: "Mirror a GitHub repository",
+        confirmation: "Host a copy of the GitHub repository you select on Entire. Review access and region in the wizard.",
+    },
+    "create-repository": { title: "Create an Entire repository" },
+    connect: {
+        title: "Connect this checkout to Entire",
+        confirmation: "Change this checkout's origin to Entire, preserving the existing origin under the backup name when supplied.",
+    },
+    push: {
+        title: "Publish this branch",
+        confirmation: "Upload this branch's source code and, when enabled, recorded session logs. I have reviewed repository visibility.",
+    },
+    trail: {
+        title: "Create a Trail",
+        confirmation: "Create a Trail and publish its branch. This does not commit changes or switch this checkout.",
+    },
+    brain: {
+        title: "Build the local Brain",
+        confirmation: "Install the Brain plugin and build local repository context without token-spending backfill or a background watcher.",
+    },
+    "brain-background": {
+        title: "Enable background Brain updates",
+        confirmation: "Enable backfill and a machine-wide watcher. Background distillation can spend agent tokens.",
+    },
+};
+
+export function setupCommand(action, params = {}, { platform, cli = "entire" } = {}) {
+    if (!Object.hasOwn(setupActions, action)) throw new Error("Unknown setup action.");
+    const entire = cli === "entire" ? cli : shellQuote(cli);
+    switch (action) {
+        case "terminal": return "";
+        case "install-homebrew":
+            if (platform !== "darwin") throw new Error("Homebrew installation is available here only on macOS.");
+            return "brew install --cask entireio/tap/entire";
+        case "install-script":
+            if (!["darwin", "linux"].includes(platform)) throw new Error("Use the installation instructions for this operating system.");
+            return "bash -o pipefail -c 'curl -fsSL https://entire.com/install.sh | bash'";
+        case "version": return `${entire} version`;
+        case "enable": return `${entire} enable`;
+        case "agents": return `${entire} agent list && ${entire} agent add copilot-cli`;
+        case "session": return `${entire} session current`;
+        case "login": return `${entire} login`;
+        case "mirror": return `${entire} repo mirror add`;
+        case "create-repository": return `${entire} repo create`;
+        case "connect": {
+            if (typeof params.repository !== "string" ||
+                !/^\/(?:gh|et)\/[A-Za-z0-9_][A-Za-z0-9_.-]*\/[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(params.repository) ||
+                params.repository.split("/").some(part => part === "." || part === "..")) {
+                throw new Error("Enter a repository reference such as /gh/OWNER/REPO or /et/PROJECT/REPO.");
+            }
+            const backup = params.backup ?? "";
+            if (typeof backup !== "string" || (backup && (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(backup) || backup === "origin"))) {
+                throw new Error("Choose an unused backup remote name other than origin, using letters, numbers, dots, dashes or underscores.");
+            }
+            const preserve = backup ? `git remote rename origin ${shellQuote(backup)} && ` : "";
+            return `${preserve}${entire} repo remote add origin ${shellQuote(params.repository)} && git remote -v`;
+        }
+        case "push": return "git push -u origin HEAD";
+        case "trail": {
+            const title = typeof params.title === "string" ? params.title.trim() : "";
+            if (!title || title.length > 200 || /[\u0000-\u001f\u007f]/.test(title)) {
+                throw new Error("Enter a Trail title of 1 to 200 characters on one line.");
+            }
+            return `${entire} trail create ${shellQuote(`--title=${title}`)}`;
+        }
+        case "brain": return `${entire} plugin install brain && ${entire} brain setup --no-backfill --no-daemon`;
+        case "brain-background": return `${entire} brain setup --backfill --daemon`;
+    }
+}

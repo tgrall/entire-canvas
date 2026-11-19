@@ -223,6 +223,79 @@ test("overview does not load sessions or trails", async () => {
     assert.equal(calls.some(call => call[1] === "session" || call[1] === "trail"), false);
 });
 
+test("disabled projects get status without running checkpoint commands", async () => {
+    const calls = [];
+    const explorer = createExplorer("/session/worktree", async (command, args, cwd) => {
+        calls.push({ command, args, cwd });
+        if (command === "git") throw new Error("fatal: No such remote 'origin'");
+        if (args[0] === "status") return '{"enabled":false,"error":"not set up"}';
+        throw new Error("Disabled projects must not load checkpoints.");
+    }, "entire");
+    const result = await explorer.overview();
+    assert.equal(result.repoPath, "/session/worktree");
+    assert.equal(result.status.enabled, false);
+    assert.equal(result.cliAvailable, true);
+    assert.equal(result.hosted, false);
+    assert.deepEqual(result.checkpoints, []);
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every(call => call.cwd === "/session/worktree"));
+});
+
+test("setup progress verifies local and hosted results without loading checkpoints or mutating state", async () => {
+    let enabled = false, pushed = false, hasTrail = false, offline = false;
+    const calls = [];
+    const explorer = createExplorer("/repo", async (command, args) => {
+        calls.push([command, ...args]);
+        if (command === "git" && args[0] === "remote") return "entire://host/gh/acme/widget";
+        if (command === "git" && args[0] === "status") return pushed
+            ? "# branch.upstream origin/feature\n# branch.ab +0 -0\n"
+            : "# branch.upstream origin/feature\n# branch.ab +1 -0\n";
+        if (args[0] === "status") return JSON.stringify({ enabled, agents: enabled ? ["Copilot CLI"] : null });
+        if (args[0] === "brain") return '{"brain":{"manifest_state":"current"}}';
+        if (args[0] === "trail" && args[1] === "list") {
+            if (offline) throw new Error("Network unavailable.");
+            return JSON.stringify({ items: hasTrail ? [{ number: 1 }] : [] });
+        }
+        throw new Error("Unexpected progress command.");
+    }, "entire");
+    let result = await explorer.read("setup-progress");
+    assert.equal(result.checks.sessions.complete, false);
+    assert.equal(result.checks.agents.complete, false);
+    assert.equal(calls.some(call => call[1] === "trail" || call[1] === "brain"), false);
+    enabled = true;
+    result = await explorer.read("setup-progress");
+    assert.equal(result.checks.agents.complete, true);
+    assert.equal(result.checks.publish.complete, false);
+    assert.equal(result.checks.trail.complete, false);
+    assert.equal(result.checks.brain.complete, true);
+    pushed = true;
+    hasTrail = true;
+    result = await explorer.read("setup-progress");
+    assert.equal(result.checks.publish.complete, true);
+    assert.equal(result.checks.trail.complete, true);
+    offline = true;
+    result = await explorer.read("setup-progress");
+    assert.equal(result.checks.trail.complete, null);
+    assert.match(result.checks.trail.detail, /Network unavailable/);
+    assert.equal(result.checks.publish.complete, true);
+    assert.equal(calls.some(call => call.includes("checkpoint") || call.includes("push") || call.includes("create")), false);
+});
+
+test("missing CLI and non-Git projects expose onboarding without hiding other failures", async () => {
+    let statusError = Object.assign(new Error("Entire CLI not found."), { code: "ENTIRE_NOT_FOUND" });
+    const explorer = createExplorer("/session/folder", async command => {
+        if (command === "git") throw new Error("fatal: not a git repository (or any of the parent directories): .git");
+        throw statusError;
+    }, "entire");
+    const result = await explorer.overview();
+    assert.equal(result.cliAvailable, false);
+    assert.equal(result.status.error, "Entire CLI not found.");
+    assert.equal(result.hosted, false);
+    assert.deepEqual(result.checkpoints, []);
+    statusError = new Error("Permission denied.");
+    await assert.rejects(explorer.overview(), /Permission denied/);
+});
+
 test("loads checkpoint detail and rejects untrusted identifiers", async () => {
     const { explorer, calls } = fixture();
     assert.deepEqual(await explorer.read("checkpoint", { id: "abcdef123456" }), {

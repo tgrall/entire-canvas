@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="./brain.css">
 <link rel="stylesheet" href="./search.css">
 <link rel="stylesheet" href="./session-transcript.css">
+<link rel="stylesheet" href="./setup.css">
 <style>
 :root { --status-bar-color: var(--background-color-default, light-dark(#fff, #161b22)); color-scheme: light dark; --entire-black-display: block; --entire-white-display: none; }
 @media (prefers-color-scheme: dark) {
@@ -61,7 +62,6 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--font-
     </div>
     <button id="refresh" aria-label="Refresh">Refresh</button>
   </div>
-  <div id="status" class="muted" role="status"></div>
   <!--
   Tab icons from Lucide 1.14.0, used by the Entire repository sidebar and Checkpoints filter.
   ISC License
@@ -128,20 +128,24 @@ import { choiceFilter } from "./filter-ui.mjs";
 import { renderBrain } from "./brain-ui.mjs";
 import { renderSearch } from "./search-ui.mjs";
 import { renderSessionTranscript, renderLocalSession } from "./session-transcript-ui.mjs";
+import { renderSetup } from "./setup-ui.mjs";
 import { entireExternalLink, entireRepositoryUrl } from "./external-link.mjs";
 const content = document.querySelector("#content");
 const repo = document.querySelector("#repository");
-const status = document.querySelector("#status");
 let overview, tab = document.querySelector("nav button[data-tab]").dataset.tab, generation = 0;
 let trailStatus = "open", activeTrail, stopTrailPaging, hostedSession;
 let stopSessionPaging;
 let stopBrain;
 let stopSearch;
 let stopTranscript;
+let stopSetup;
+let trailSetup = false;
 const searchState = {};
 const sessionFilters = {};
 let checkpointAgent = "";
 function stopPaging() {
+    stopSetup?.();
+    stopSetup = undefined;
     stopTranscript?.();
     stopTranscript = undefined;
     stopSearch?.();
@@ -321,6 +325,14 @@ function showCheckpoints(rows) {
     content.append(toolbar, results);
     update();
 }
+function showSetup(section = "all") {
+    if (tab === "trails") trailSetup = true;
+    stopSetup = renderSetup(content, {
+        overview, get, section,
+        onOverview: state => { overview = { ...overview, ...state }; },
+        onDone: () => { trailSetup = false; show("trails"); },
+    });
+}
 async function show(next, localSessions = false) {
     stopPaging();
     selectTab(next);
@@ -329,8 +341,11 @@ async function show(next, localSessions = false) {
     content.replaceChildren();
     if (!overview) return content.append(createLoader());
     const current = ++generation;
+    if (overview.cliAvailable === false || !overview.status.enabled) {
+        showSetup();
+        return;
+    }
     if (tab === "checkpoints") {
-        if (!overview.status.enabled) message(`Entire is not enabled here${overview.status.error ? `: ${overview.status.error}` : "."}`);
         showCheckpoints(overview.checkpoints);
         return;
     }
@@ -372,7 +387,11 @@ async function show(next, localSessions = false) {
         return;
     }
     if (tab === "trails") {
-        if (!overview.hosted) return message("Trails are available for repositories with an entire:// origin.");
+        if (!overview.hosted || trailSetup) {
+            showSetup("publish");
+            return;
+        }
+        content.append(button("Setup checklist", () => { trailSetup = true; show("trails"); }, "back"));
         stopTrailPaging = renderTrailList(content, trailStatus, openTrail, status => {
             trailStatus = status;
             show("trails");
@@ -390,7 +409,6 @@ async function refresh() {
         if (current !== generation) return;
         overview = result;
         repo.textContent = result.repoPath;
-        status.textContent = result.status.enabled ? "Entire enabled" : "Entire not enabled";
         if (tab === "sessions" && hostedSession && result.hosted) openHostedSession(hostedSession);
         else if (tab === "trails" && activeTrail && result.hosted) openTrail(activeTrail);
         else show(tab);

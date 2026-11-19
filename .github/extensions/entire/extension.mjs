@@ -1,19 +1,44 @@
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@github/copilot-sdk/extension";
 import { createExplorer, locateEntire } from "./explorer.mjs";
 import { createBrainViewer, shellQuote } from "./brain.mjs";
 import { queueFindingPrompt, queueOpenFindingsPrompt } from "./finding-prompt.mjs";
 import { createNavigation, navigationActions } from "./navigation.mjs";
 import { createSearchQueue } from "./search.mjs";
+import { setupActions, setupCommand } from "./setup-actions.mjs";
 
 const servers = new Map();
-// TODO : HARD CODED PATH TGRALL
-const defaultRepoPath = "/Users/tgrall/Projects/perso-copilot/windr-next";
-const brainViewer = createBrainViewer(defaultRepoPath, locateEntire);
-process.once("exit", () => brainViewer.kill());
-process.once("SIGTERM", () => { brainViewer.kill(); process.exit(0); });
+const brainViewers = new Map();
+const killViewers = () => { for (const viewer of brainViewers.values()) viewer.kill(); };
+process.once("exit", killViewers);
+process.once("SIGTERM", () => { killViewers(); process.exit(0); });
+
+async function exists(path) {
+    try { await access(path); return true; }
+    catch (error) {
+        if (error.code === "ENOENT" || error.code === "ENOTDIR") return false;
+        throw error;
+    }
+}
+
+async function hasOtherProjectExtension(cwd, entryPath) {
+    let root = cwd;
+    while (!await exists(join(root, ".git"))) {
+        const parent = dirname(root);
+        if (parent === root) { root = cwd; break; }
+        root = parent;
+    }
+    for (const entry of ["extension.mjs", "extension.cjs", "extension.js"]) {
+        const projectEntry = join(root, ".github", "extensions", "entire", entry);
+        if (await exists(projectEntry)) return resolve(projectEntry) !== resolve(entryPath);
+    }
+    return false;
+}
+
 const assets = new Map(await Promise.all([
     ["", "index.html", "text/html"],
     ["entire-lockup-black.svg", "entire-lockup-black.svg", "image/svg+xml"],
@@ -39,6 +64,10 @@ const assets = new Map(await Promise.all([
     ["brain.css", "brain.css", "text/css"],
     ["search-ui.mjs", "search-ui.mjs", "text/javascript"],
     ["search.css", "search.css", "text/css"],
+    ["setup-ui.mjs", "setup-ui.mjs", "text/javascript"],
+    ["setup-actions.mjs", "setup-actions.mjs", "text/javascript"],
+    ["shell.mjs", "shell.mjs", "text/javascript"],
+    ["setup.css", "setup.css", "text/css"],
     ["loader.mjs", "loader.mjs", "text/javascript"],
     ["loader.css", "loader.css", "text/css"],
     ["markdown.mjs", "markdown.mjs", "text/javascript"],
@@ -47,6 +76,11 @@ const assets = new Map(await Promise.all([
 
 async function startServer(repoPath, send) {
     const explorer = createExplorer(repoPath);
+    let brainViewer = brainViewers.get(repoPath);
+    if (!brainViewer) {
+        brainViewer = createBrainViewer(repoPath, locateEntire);
+        brainViewers.set(repoPath, brainViewer);
+    }
     const navigation = createNavigation(explorer);
     const search = createSearchQueue((route, params) => explorer.read(route, params), send);
     const token = randomBytes(24).toString("hex");
@@ -59,6 +93,39 @@ async function startServer(repoPath, send) {
             return;
         }
         const route = url.pathname.slice(token.length + 2);
+        if (route === "setup-terminal") {
+            res.setHeader("Content-Type", "application/json; charset=utf-8");
+            if (req.method !== "POST" || req.headers["x-entire-canvas-action"] !== route) {
+                res.writeHead(405).end(JSON.stringify({ error: "Use the setup guide to open a project terminal." }));
+                return;
+            }
+            try {
+                const params = Object.fromEntries(url.searchParams);
+                if (Object.keys(params).some(key => !["action", "repository", "backup", "title", "confirmed"].includes(key))) {
+                    throw new Error("Unsupported setup parameter.");
+                }
+                const action = params.action ?? "terminal";
+                setupCommand(action, params, { platform: process.platform });
+                const definition = setupActions[action];
+                if (definition.confirmation && params.confirmed !== "true") {
+                    throw new Error("Review and confirm this action in the setup guide before running it.");
+                }
+                const cli = definition.cli === false ? undefined : await locateEntire();
+                const command = setupCommand(action, params, { platform: process.platform, cli });
+                const environment = cli && isAbsolute(cli) ? `export PATH=${shellQuote(dirname(cli))}:"$PATH" && ` : "";
+                await session.rpc.canvas.open({
+                    canvasId: "terminal", instanceId: `entire-setup-${randomBytes(6).toString("hex")}`,
+                    input: {
+                        title: definition.title,
+                        command: `cd ${shellQuote(repoPath)}${command ? ` && ${environment}${command}` : ""}`,
+                    },
+                });
+                res.end(JSON.stringify({ opened: true, action }));
+            } catch (error) {
+                res.writeHead(400).end(JSON.stringify({ error: error.message }));
+            }
+            return;
+        }
         if (route === "search" || route === "send-search") {
             res.setHeader("Content-Type", "application/json; charset=utf-8");
             try {
@@ -164,7 +231,7 @@ async function startServer(repoPath, send) {
         server.once("error", reject);
         server.listen(0, "127.0.0.1", resolve);
     });
-    return { server, explorer, navigation, url: `http://127.0.0.1:${server.address().port}/${token}/` };
+    return { repoPath, server, explorer, navigation, url: `http://127.0.0.1:${server.address().port}/${token}/` };
 }
 
 const canvas = createCanvas({
@@ -197,10 +264,19 @@ const canvas = createCanvas({
             }
         },
     }))],
-    open: async ({ instanceId }) => {
+    open: async ({ instanceId, session: context }) => {
+        const repoPath = context?.workingDirectory ?? (await session.rpc.metadata.snapshot()).workingDirectory;
+        if (typeof repoPath !== "string" || !isAbsolute(repoPath)) {
+            throw new CanvasError("no_project", "Open Entire from a Copilot project session with an absolute working directory.");
+        }
         let entry = servers.get(instanceId);
+        if (entry && entry.repoPath !== repoPath) {
+            await new Promise((resolve, reject) => entry.server.close(error => error ? reject(error) : resolve()));
+            servers.delete(instanceId);
+            entry = undefined;
+        }
         if (!entry) {
-            entry = await startServer(defaultRepoPath, options => session.send(options));
+            entry = await startServer(repoPath, options => session.send(options));
             servers.set(instanceId, entry);
         }
         return { title: "Entire", url: entry.url };
@@ -213,16 +289,18 @@ const canvas = createCanvas({
         }
     },
 });
-canvas.declaration.icon = ".github/extensions/entire/entire-tab-icon.png";
+canvas.declaration.icon = "entire-tab-icon.png";
 
 const navigationGuidance = "When the user asks to open or show an Entire trail, session, checkpoint, or change findings, " +
     "use the native Entire canvas (canvasId \"entire\"): open it with open_canvas if needed, then call " +
     "invoke_canvas_action with open_trail {number, change?}, open_session {sessionId}, open_checkpoint {id}, " +
     "or show_findings {repository, change, status}. Do not use the Browser canvas or Entire.com URLs for these requests.";
 
+// A reload can start both scopes, so prefer the project copy when present.
+const useProjectExtension = await hasOtherProjectExtension(process.cwd(), fileURLToPath(import.meta.url));
 const session = await joinSession({
-    canvases: [canvas],
-    hooks: {
+    canvases: useProjectExtension ? [] : [canvas],
+    hooks: useProjectExtension ? {} : {
         onSessionStart: async () => ({ additionalContext: navigationGuidance }),
         onUserPromptSubmitted: async ({ prompt }) =>
             /\b(trail|session|checkpoint|finding)s?\b/i.test(prompt ?? "") ? { additionalContext: navigationGuidance } : undefined,

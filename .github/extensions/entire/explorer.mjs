@@ -49,7 +49,7 @@ export async function locateEntire() {
         }
         try { await access(candidate, constants.X_OK); return candidate; } catch { continue; }
     }
-    throw new Error("Entire CLI not found. Install it and make it available on PATH.");
+    throw Object.assign(new Error("Entire CLI not found. Install it and make it available on PATH."), { code: "ENTIRE_NOT_FOUND" });
 }
 
 export function parseRemote(value) {
@@ -73,13 +73,14 @@ export function createExplorer(repoPath, execute = run, cliPath) {
         try { return JSON.parse(output); }
         catch { throw new Error(`Entire returned invalid JSON for ${args.join(" ")}.`); }
     }
-    async function remote() {
-        try { return parseRemote(await execute("git", ["remote", "get-url", "origin"], repoPath)); }
+    async function origin() {
+        try { return { present: true, hosted: parseRemote(await execute("git", ["remote", "get-url", "origin"], repoPath)) }; }
         catch (error) {
-            if (/No such remote ['"]origin['"]/.test(error.message)) return null;
+            if (/No such remote ['"]origin['"]|fatal: not a git repository\b/i.test(error.message)) return { present: false, hosted: null };
             throw error;
         }
     }
+    async function remote() { return (await origin()).hosted; }
     // `entire api` exits non-zero with a JSON {error} body on HTTP failures; surface that message.
     async function api(jurisdiction, path, timeout) {
         try { return await json(["api", "--jurisdiction", jurisdiction, path], timeout); }
@@ -112,21 +113,89 @@ export function createExplorer(repoPath, execute = run, cliPath) {
         return { id, repository, repositoryId, jurisdiction, path: `/api/v1/repos/${repositoryId}/sessions/${id}`,
             url: `https://entire.com/${hosted.project}/${repository}/session/${id}` };
     }
-    async function overview() {
-        const [status, checkpoints, hosted] = await Promise.all([
-            json(["status", "--json"]),
-            json(["checkpoint", "explain", "--json", "--limit", "100", "--no-pager"], 90000),
-            remote(),
+    async function projectState() {
+        let cliAvailable = true;
+        const [status, originInfo] = await Promise.all([
+            json(["status", "--json"]).catch(error => {
+                if (error.code !== "ENTIRE_NOT_FOUND") throw error;
+                cliAvailable = false;
+                return { enabled: false, error: error.message };
+            }),
+            origin(),
         ]);
-        if (!status || typeof status.enabled !== "boolean" || !Array.isArray(checkpoints)) {
-            throw new Error("Entire returned an unrecognized status or checkpoint list.");
+        if (!status || typeof status.enabled !== "boolean") {
+            throw new Error("Entire returned an unrecognized status.");
         }
+        const hosted = originInfo.hosted;
         return {
-            repoPath, status, checkpoints, hosted: Boolean(hosted),
+            repoPath, status, cliAvailable, hosted: Boolean(hosted),
+            hasOrigin: originInfo.present, platform: process.platform,
             project: hosted?.project, repository: hosted?.repo.split("/").at(-1),
         };
     }
+    async function overview() {
+        const state = await projectState();
+        const checkpoints = state.status.enabled
+            ? await json(["checkpoint", "explain", "--json", "--limit", "100", "--no-pager"], 90000) : [];
+        if (!Array.isArray(checkpoints)) throw new Error("Entire returned an unrecognized checkpoint list.");
+        return { ...state, checkpoints };
+    }
+    async function setupProgress() {
+        const state = await projectState();
+        const check = (complete, detail) => ({ complete, detail });
+        const copilot = state.status.enabled && Array.isArray(state.status.agents)
+            && state.status.agents.some(name => typeof name === "string" && /\bcopilot\b/i.test(name));
+        const checks = {
+            install: check(state.cliAvailable, state.cliAvailable ? "CLI detected on this machine." : "Install the CLI to start."),
+            sessions: check(state.status.enabled, state.status.enabled ? "Session tracking is enabled." : "Session tracking is not enabled."),
+            agents: check(copilot, copilot ? "Copilot CLI hooks detected. New agent sessions use these hooks."
+                : "Copilot CLI hooks are not installed. Connect them, then start a new agent session."),
+            connect: check(state.hosted, state.hosted ? "Origin points to Entire." : "Origin is not connected to Entire."),
+            publish: check(false, "Connect origin to Entire first."),
+            trail: check(false, "Connect origin to Entire first."),
+            brain: check(false, "Install the CLI and enable tracking first."),
+        };
+        async function inspect(name, read) {
+            try { checks[name] = await read(); }
+            catch (error) { checks[name] = check(null, `Could not verify: ${error.message}`); }
+        }
+        const pending = [];
+        if (state.cliAvailable && state.status.enabled) {
+            pending.push(inspect("brain", async () => {
+                let data;
+                try { data = await json(["brain", "overview", "--json"], 30000); }
+                catch (error) {
+                    if (/unknown command ["']brain["']/i.test(error.message)) return check(false, "The Brain plugin is not installed.");
+                    throw error;
+                }
+                if (!["current", "absent", "outdated", "unsupported"].includes(data?.brain?.manifest_state)) {
+                    throw new Error("Entire returned an unrecognized Brain state.");
+                }
+                return check(data.brain.manifest_state === "current",
+                    data.brain.manifest_state === "current" ? "Local Brain is ready." : `Brain state: ${data.brain.manifest_state}.`);
+            }));
+        }
+        if (state.cliAvailable && state.status.enabled && state.hosted) {
+            pending.push(inspect("publish", async () => {
+                const output = await execute("git", ["status", "--porcelain=v2", "--branch", "--untracked-files=no"], repoPath);
+                const upstream = /^# branch\.upstream (.+)$/m.exec(output)?.[1];
+                const counts = /^# branch\.ab \+(\d+) -(\d+)$/m.exec(output);
+                const complete = Boolean(upstream?.startsWith("origin/") && counts?.[1] === "0" && counts[2] === "0");
+                return check(complete, complete ? "HEAD matches its origin tracking branch (last known push/fetch)."
+                    : "Push this branch to origin. Its tracking branch is missing or differs from HEAD.");
+            }));
+            pending.push(inspect("trail", async () => {
+                const data = await json(["trail", "list", "--project", state.project, "--repo",
+                    `${state.project}/${state.repository}`, "--limit", "1", "--json"], 30000);
+                if (!Array.isArray(data?.items)) throw new Error("Entire returned an unrecognized Trail list.");
+                return check(data.items.length > 0, data.items.length ? "This repository has a Trail." : "No Trails found for this repository.");
+            }));
+        }
+        await Promise.all(pending);
+        return { overview: state, checks };
+    }
     async function read(route, params = {}) {
+        if (route === "setup-progress") return setupProgress();
         if (route === "search") {
             const result = await json(searchArgs(params), 90000);
             if (!Array.isArray(result?.results) || !Number.isSafeInteger(result.total) || result.total < 0
