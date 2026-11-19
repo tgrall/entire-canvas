@@ -82,7 +82,7 @@ export function createExplorer(repoPath, execute = run, cliPath) {
         };
     }
     async function read(route, params = {}) {
-        if (route === "trail-activity") {
+        if (route === "trail-activity" || route === "trail-assignees") {
             const { id, jurisdiction, pageToken } = params;
             if (!/^[1-9][0-9]*$/.test(id ?? "") || !Number.isSafeInteger(Number(id))) throw new Error("Invalid trail number.");
             if (!/^[a-z][a-z0-9-]{0,31}$/.test(jurisdiction ?? "")) throw new Error("Invalid Entire jurisdiction.");
@@ -91,6 +91,15 @@ export function createExplorer(repoPath, execute = run, cliPath) {
             }
             const hosted = await remote();
             if (!hosted) throw new Error("Trails require an entire:// origin.");
+            if (route === "trail-assignees") {
+                const result = await json(["api", "--jurisdiction", jurisdiction, "--method", "GET",
+                    `/api/v1/${hosted.project}/trails/${id}`], 45000);
+                if (result?.number !== Number(id) || !Array.isArray(result.assigneeProfiles)
+                    || result.assigneeProfiles.some(person => !person || typeof person !== "object")) {
+                    throw new Error("Entire returned unrecognized trail assignee profiles.");
+                }
+                return result.assigneeProfiles;
+            }
             const query = new URLSearchParams({ per_page: "20" });
             if (pageToken) query.set("cursor", pageToken);
             const result = await json(["api", "--jurisdiction", jurisdiction, "--method", "GET",

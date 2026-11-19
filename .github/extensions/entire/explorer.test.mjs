@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { createExplorer, parseRemote } from "./explorer.mjs";
-import { findingDiffUrl } from "./finding-link.mjs";
+import { changeDiffUrl, findingDiffUrl } from "./finding-link.mjs";
 import { queueFindingPrompt, queueOpenFindingsPrompt } from "./finding-prompt.mjs";
 import { entireRepositoryUrl } from "./external-link.mjs";
 
@@ -64,6 +64,10 @@ test("recognizes only hosted Entire remotes", () => {
 
 test("finding links open the hosted change diff at the review comment", () => {
     const change = "https://entire.com/gh/acme/-/trails/54/changes/widget/37";
+    assert.equal(changeDiffUrl(change), `${change}/diff`);
+    assert.equal(changeDiffUrl(`${change}/`), `${change}/diff`);
+    assert.equal(changeDiffUrl(`${change}/diff`), null);
+    assert.equal(changeDiffUrl("https://example.com/change/37"), null);
     const comment = "01M7MVE231145870D9FAJ3TG44";
     assert.equal(findingDiffUrl(`${change}/`, comment), `${change}/diff?comment=${comment}`);
     assert.equal(findingDiffUrl(change, undefined), null);
@@ -235,6 +239,26 @@ test("trail detail and paginated change activity are read independently", async 
     await explorer.read("change-activity", { id: "12", repository: "other-repo", pageToken: "page=2" });
     assert.deepEqual(calls.at(-1), ["entire", "trail", "timeline", "other-repo/12", "--project", "gh/acme", "--json", "--limit", "20", "--page-token=page=2"]);
     await assert.rejects(explorer.read("change-activity", { id: "12", repository: "--repo" }), /Invalid change repository/);
+});
+
+test("loads assignee profiles from the matching read-only trail endpoint", async () => {
+    const profiles = [{ accountId: "account-1", login: "octocat", displayName: "Octo Cat" }];
+    let response = { number: 54, assigneeProfiles: profiles };
+    const calls = [];
+    const explorer = createExplorer("/repo", async (command, args) => {
+        if (command === "git") return "entire://host/gh/acme/widget";
+        calls.push(args);
+        return JSON.stringify(response);
+    }, "entire");
+    const params = { id: "54", jurisdiction: "us" };
+    assert.deepEqual(await explorer.read("trail-assignees", params), profiles);
+    assert.deepEqual(calls, [["api", "--jurisdiction", "us", "--method", "GET", "/api/v1/gh/acme/trails/54"]]);
+    await assert.rejects(explorer.read("trail-assignees", { ...params, id: "../54" }), /Invalid trail number/);
+    await assert.rejects(explorer.read("trail-assignees", { ...params, jurisdiction: "../us" }), /Invalid Entire jurisdiction/);
+    response = { number: 55, assigneeProfiles: profiles };
+    await assert.rejects(explorer.read("trail-assignees", params), /unrecognized trail assignee profiles/);
+    response = { number: 54, assigneeProfiles: [null] };
+    await assert.rejects(explorer.read("trail-assignees", params), /unrecognized trail assignee profiles/);
 });
 
 test("change lookup rejects a returned trail that does not contain the requested change", async () => {

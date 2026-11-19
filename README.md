@@ -4,9 +4,17 @@ A read-only Copilot canvas for browsing Entire checkpoints, local sessions, host
 
 The header displays the Entire wordmark in black or white to match the Copilot theme.
 
+A small arrow immediately after the trail title opens it on Entire.com in a new tab.
+
+The trail subtitle follows Entire's metadata row: colored status and type SVGs, priority glyphs, and assignee avatars and names. The SVG geometry is adapted from Entire's icon components. Missing priority and assignees appear as **No priority** and **Unassigned**. Assignee profiles load independently through the CLI's read-only API; failures show a retry without blocking the trail. These properties are display-only; edit them on Entire.com.
+
 The unofficial Marvin loader follows the canvas theme and respects reduced-motion settings. To replace it, update `loader.mjs` and `loader.css` while keeping the `createLoader(message, { compact })` interface.
 
-On open changes, the merge-readiness card starts with the trail's snapshot and refreshes independently through Entire's read-only mergeability endpoint. Expand **Checks** when CI runs are available.
+On open changes, the merge-readiness card starts with the trail's snapshot and refreshes independently through Entire's read-only mergeability endpoint. The card summarizes blockers, shows branch lag and gate status, and expands **Checks** to show CI runs or explain why none are listed. Use **Open in Entire** for merge, approval, and branch-update controls.
+
+**View changes** sits in the branch comparison block and opens the selected change's Entire.com diff in a new tab.
+
+**Fix open findings** is shown only after current open findings are confirmed for the selected change, regardless of the active findings filter; stale, resolved, and dismissed findings do not make it visible.
 
 The **Memories** section below Sessions loads independently using the selected change's commit, checkpoint, and session provenance, including all memory pages. Expand a row to read its full text; superseded memories are struck through. Lookup errors remain visible with a retry option rather than showing an empty list.
 

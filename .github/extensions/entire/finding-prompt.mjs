@@ -27,7 +27,7 @@ export async function queueOpenFindingsPrompt(request, { project, repository, id
         return { status: 400, body: { error: "Invalid Entire change reference." } };
     }
     await send({
-        prompt: `Review all current Open Entire findings for change \`${repository}/${id}\` in project \`${project}\`, including every page. Exclude stale, resolved, and dismissed findings. Fix each finding in its own commit, verify the fix, and then mark that finding as resolved in Entire. Leave any finding you cannot verify or fix open and report what blocked it.`,
+        prompt: `/goal Review all current Open Entire findings for change \`${repository}/${id}\` in project \`${project}\`, including every page. Exclude stale, resolved, and dismissed findings. Fix each finding in its own commit, verify the fix, and then mark that finding as resolved in Entire. Leave any finding you cannot verify or fix open and report what blocked it.`,
         mode: "enqueue",
     });
     return { status: 202, body: { queued: true } };

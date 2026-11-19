@@ -1,9 +1,10 @@
 import { renderMarkdown } from "./markdown.mjs";
 import { createLoader } from "./loader.mjs";
 import { timelineTitle, timelineDay, timelineAvatar } from "./timeline.mjs";
-import { findingDiffUrl } from "./finding-link.mjs";
+import { changeDiffUrl, findingDiffUrl } from "./finding-link.mjs";
 import { choiceFilter } from "./filter-ui.mjs";
 import { entireExternalLink, entireRepositoryUrl } from "./external-link.mjs";
+import { renderTrailMetadata } from "./trail-metadata.mjs";
 
 const rows = value => Array.isArray(value) ? value.filter(row => row && typeof row === "object") : [];
 const numbered = row => Number.isSafeInteger(row.number) && row.number > 0;
@@ -207,50 +208,113 @@ export function renderTrailList(target, status, open, filter, get, project, repo
     };
 }
 
-function mergeCard(change) {
+const mergeGateNames = { approvals: "Approvals", findings: "Findings", checks: "Checks", up_to_date: "Up to date", base_checks: "Base checks" };
+const mergeGateOrder = ["approvals", "findings", "plugin", "checks", "up_to_date", "base_checks", "eval"];
+const gateType = gate => gate.gate_type || gate.gate_key;
+const gateName = gate => (gateType(gate) === "plugin" ? label(gate.gate_key) : mergeGateNames[gateType(gate)])
+    || label(gate.gate_key || gate.gate_type) || "Merge gate";
+const gateNote = gate => typeof gate.rationale === "string" ? gate.rationale.trim() : "";
+const mergeTone = status => ["passed", "success", "clean"].includes(status) ? "success"
+    : ["failed", "error", "conflicting", "failure", "timed_out", "action_required"].includes(status) ? "blocked"
+    : ["pending", "queued", "in_progress", "requested", "waiting"].includes(status) ? "pending" : "neutral";
+
+export function mergeCard(change) {
     const merge = change.mergeability;
-    const gates = rows(merge?.gates);
+    const gates = rows(merge?.gates).sort((a, b) => {
+        const rank = gate => {
+            const index = mergeGateOrder.indexOf(gateType(gate));
+            return index < 0 ? mergeGateOrder.length : index;
+        };
+        return Number(a.blocking === false) - Number(b.blocking === false) || rank(a) - rank(b);
+    });
     const checks = rows(merge?.checks?.runs);
-    const card = node("section", null, "trail-card");
-    const heading = node("div", null, "trail-card-head");
+    const terminal = ["merged", "closed"].includes(change.status);
+    const card = node("section", null, "trail-card trail-merge");
+    const header = node("div", null, "trail-merge-head");
+    const copy = node("div");
+    const failures = gates.filter(gate => gate.blocking !== false && mergeTone(gate.status) === "blocked");
+    const pending = gates.filter(gate => gate.blocking !== false && mergeTone(gate.status) === "pending");
+    const conflicts = merge?.conflict_status === "conflicting";
     const status = change.status === "merged" ? "Merged"
         : change.status === "closed" ? "Closed"
         : merge?.mergeable === true ? "Ready to merge"
+        : failures.length || conflicts ? "Merge blocked"
+        : pending.length ? "Waiting on gates"
         : merge?.mergeable === false ? "Not ready to merge" : "Merge status unavailable";
-    heading.append(node("strong", status));
-    if (change.status === "merged" && change.base) heading.append(node("div", `Changes were merged into ${change.base}.`, "muted"));
-    card.append(heading);
-    if (merge?.conflict_status) card.append(gateRow("Branch", label(merge.conflict_status), merge.conflict_status === "clean"));
+    copy.append(node("h3", status));
+    const blockers = (failures.length ? failures : pending).map(gate => `${gateName(gate)}: ${gateNote(gate) || label(gate.status)}`);
+    if (conflicts) blockers.unshift("Branch: Merge conflicts");
+    const description = terminal ? (change.status === "merged" && change.base ? `Changes were merged into ${change.base}.` : "")
+        : merge?.mergeable === true ? "All required gates are satisfied." : blockers.join(" · ");
+    if (description) copy.append(node("p", description));
+    header.append(copy);
+    const external = !terminal && entireExternalLink(change.url, "Open merge controls on Entire.com");
+    if (external) {
+        external.textContent = "Open in Entire ↗";
+        external.classList.add("trail-merge-link");
+        header.append(external);
+    }
+    card.append(header);
+    if (terminal || !merge) return card;
+
+    const upToDate = gates.find(gate => gateType(gate) === "up_to_date");
+    const behind = merge.behind_by ?? upToDate?.value?.behind_by;
+    const branchBehind = !conflicts && Number.isSafeInteger(behind) && behind > 0;
+    if (branchBehind || merge.conflict_status) {
+        const info = conflicts ? "Merge conflicts"
+            : branchBehind ? `${behind} ${behind === 1 ? "commit" : "commits"} behind the base branch`
+            : merge.conflict_status === "clean" && behind === 0 ? "Up to date" : label(merge.conflict_status);
+        const branch = gateRow("Branch", info, branchBehind ? "blocked" : mergeTone(merge.conflict_status));
+        branch.classList.add("trail-merge-branch");
+        card.append(branch);
+    }
+
+    const group = node("div", null, "trail-merge-gates");
     let hasChecksGate = false;
-    function checksRow(summary) {
-        if (!checks.length) return summary;
+    function checksRow(info, tone, note) {
         const group = node("details", null, "trail-checks");
-        const trigger = node("summary");
-        trigger.append(...summary.childNodes);
-        group.append(trigger);
+        group.append(gateRow("Checks", info, tone, "summary"));
+        const content = node("div", null, "trail-checks-body");
+        if (note) content.append(node("p", note));
         for (const check of checks) {
-            const row = gateRow(check.name || "Check", label(check.conclusion || check.status), check.conclusion === "success");
+            const state = check.conclusion || check.status;
+            const row = gateRow(check.name || "Check", label(state), mergeTone(state));
             const external = link("Open check ↗", check.details_url);
             if (external) row.append(external);
-            group.append(row);
+            content.append(row);
         }
+        group.append(content);
         return group;
     }
     for (const gate of gates) {
-        const name = label(gate.gate_key || gate.gate_type) || "Merge gate";
-        const findingCount = Number.isFinite(gate.finding_count) ? `${gate.finding_count} ${gate.finding_count === 1 ? "finding" : "findings"}` : "";
-        const row = gateRow(name, [label(gate.status), gate.rationale, findingCount].filter(Boolean).join(" · "),
-            ["passed", "success"].includes(gate.status));
-        if ((gate.gate_type || gate.gate_key) === "checks" && !hasChecksGate) {
+        const type = gateType(gate);
+        if ((type === "up_to_date" && branchBehind) || (gate.blocking === false && gate.state === "disabled")) continue;
+        const tone = mergeTone(gate.status);
+        const rowTone = gate.blocking === false && tone === "blocked" ? "neutral" : tone;
+        const count = gate.finding_count;
+        if (type === "checks" && !hasChecksGate) {
             hasChecksGate = true;
-            card.append(checksRow(row));
-        } else card.append(row);
+            const passed = checks.filter(check => mergeTone(check.conclusion || check.status) === "success").length;
+            group.append(checksRow(checks.length ? `${passed} of ${checks.length} passed` : tone === "neutral" ? "" : label(gate.status),
+                rowTone, gateNote(gate) || (!checks.length ? "No CI check runs available." : "")));
+        } else {
+            const info = type === "approvals" && rowTone === "blocked" && !gate.value?.changes_requested && gate.status !== "error" ? "Required"
+                : type === "findings" && rowTone === "blocked" && Number.isSafeInteger(count) && count > 0 ? `${count} blocking`
+                : gateNote(gate) || label(gate.status);
+            const row = gateRow(gateName(gate), info, rowTone);
+            if (gateNote(gate) && info !== gateNote(gate)) row.title = gateNote(gate);
+            group.append(row);
+        }
     }
     if (!hasChecksGate && (checks.length || merge?.checks?.availability)) {
-        const passed = checks.filter(check => check.conclusion === "success").length;
-        card.append(checksRow(gateRow("Checks", checks.length ? `${passed} of ${checks.length} passed` :
-            label(merge.checks.availability), checks.length > 0 && passed === checks.length)));
+        const tones = checks.map(check => mergeTone(check.conclusion || check.status));
+        const passed = tones.filter(tone => tone === "success").length;
+        const tone = tones.includes("blocked") ? "blocked" : tones.includes("pending") ? "pending"
+            : checks.length && passed === checks.length ? "success" : "neutral";
+        group.append(checksRow(checks.length ? `${passed} of ${checks.length} passed` : "", tone,
+            checks.length ? "" : merge.checks.availability === "available" ? "No CI check runs reported." : `CI checks: ${label(merge.checks.availability)}`));
     }
+    if (group.childElementCount) card.append(group);
     return card;
 }
 
@@ -270,11 +334,15 @@ function reviewCards(change) {
     return group;
 }
 
-function gateRow(title, info, passed) {
-    const row = node("div", null, "trail-gate");
-    const icon = node("span", passed ? "✓" : "–", passed ? "trail-icon trail-good" : "trail-icon");
+function gateRow(title, info, tone, tag = "div") {
+    const row = node(tag, null, "trail-gate");
+    row.dataset.tone = tone;
+    const icon = node("span", null, "trail-merge-glyph");
     icon.setAttribute("aria-hidden", "true");
-    row.append(icon, node("strong", title), node("span", info, "muted"));
+    const text = node("span", null, "trail-gate-text");
+    text.append(node("span", title, "trail-gate-name"));
+    if (info) text.append(node("span", info, "trail-gate-info"));
+    row.append(icon, text);
     return row;
 }
 
@@ -492,6 +560,25 @@ function renderFindings(target, change, jurisdiction, get, fixFinding, fixOpenFi
         }
     });
     fixOpen.title = "Queue a Copilot prompt for all open findings on this change";
+    fixOpen.hidden = true;
+    const openRequest = new AbortController();
+    let firstOpenPage;
+    function loadOpenPage(token) {
+        return get("change-findings", {
+            repository: change.repository, id: change.number, status: "open",
+            ...(token ? { pageToken: token } : {}),
+        }, { signal: openRequest.signal }).then(page => {
+            if (!openRequest.signal.aborted && page.items.some(finding => findingState(finding) === "open")) fixOpen.hidden = false;
+            return page;
+        });
+    }
+    function initialOpenPage() {
+        firstOpenPage ??= loadOpenPage().catch(error => {
+            firstOpenPage = undefined;
+            throw error;
+        });
+        return firstOpenPage;
+    }
     controls.append(fixOpen, filter);
     header.append(title, totalLine, controls);
     target.append(header, feedback, results);
@@ -523,7 +610,9 @@ function renderFindings(target, change, jurisdiction, get, fixFinding, fixOpenFi
             return groups.get(level);
         }
         results.append(list);
-        stop = lazyPages(results, pageToken => get("change-findings", {
+        stop = lazyPages(results, pageToken => status === "open"
+            ? pageToken ? loadOpenPage(pageToken) : initialOpenPage()
+            : get("change-findings", {
             repository: change.repository, id: change.number, status, ...(pageToken ? { pageToken } : {}),
         }), items => {
             const findings = rows(items);
@@ -588,7 +677,27 @@ function renderFindings(target, change, jurisdiction, get, fixFinding, fixOpenFi
     }
 
     select(initialStatus);
+    if (initialStatus !== "open") {
+        async function checkOpenFindings() {
+            try {
+                let page = await initialOpenPage();
+                const seen = new Set();
+                while (fixOpen.hidden && page.nextPageToken && !openRequest.signal.aborted) {
+                    if (seen.has(page.nextPageToken)) throw new Error("Entire repeated a pagination token.");
+                    seen.add(page.nextPageToken);
+                    page = await loadOpenPage(page.nextPageToken);
+                }
+            } catch (error) {
+                if (!openRequest.signal.aborted) {
+                    feedback.replaceChildren(node("span", `Could not check open findings: ${error.message} `),
+                        button("Retry", () => { feedback.replaceChildren(); checkOpenFindings(); }));
+                }
+            }
+        }
+        checkOpenFindings();
+    }
     return () => {
+        openRequest.abort();
         stopTotals();
         stop?.();
     };
@@ -775,15 +884,13 @@ export function renderTrail(target, { detail, repository }, { get, back, fixFind
     const changeCrumb = node("span", null, "muted");
     path.append(changeCrumb);
     crumbs.append(path);
-    const web = link("Open in Entire ↗", detail.url);
-    if (web) crumbs.append(web);
     const trailTitle = /^ulid:[0-9a-hjkmnp-tv-z]{26}$/i.test(detail.title ?? "")
         ? `Trail #${detail.number}` : detail.title || `Trail #${detail.number}`;
     const title = node("h2", trailTitle);
-    const meta = node("div", null, "trail-meta");
-    if (trailState(detail)) meta.append(badge(trailState(detail)));
-    for (const value of [detail.type, detail.priority]) if (value) meta.append(badge(value));
-    if (Array.isArray(detail.assignees)) meta.append(node("span", detail.assignees.filter(value => typeof value === "string").join(", ") || "Unassigned", "muted"));
+    const web = entireExternalLink(detail.url, "Open trail in Entire");
+    if (web) title.append(web);
+    const meta = node("div");
+    const stopMetadata = renderTrailMetadata(meta, detail, get);
     header.append(crumbs, title, meta);
 
     const layout = node("div", null, "trail-layout");
@@ -846,12 +953,16 @@ export function renderTrail(target, { detail, repository }, { get, back, fixFind
         const identity = node("div", null, "trail-meta");
         identity.append(node("strong", change.repository), node("span", `#${change.number}`, "muted"));
         bar.append(identity);
-        const changeLink = link("View change ↗", change.url);
-        if (changeLink) bar.append(changeLink);
         const branch = node("div", null, "trail-branch trail-card");
         branch.append(node("code", change.branch || "Branch unavailable"), node("span", "→", "muted"), node("code", change.base || "Base unavailable"));
         const branchStatus = change.status ? badge(changeStatus(change)) : null;
         if (branchStatus) branch.append(branchStatus);
+        const changeLink = link("View changes", changeDiffUrl(change.url));
+        if (changeLink) {
+            changeLink.classList.add("trail-view-changes");
+            changeLink.setAttribute("aria-label", "View changes on Entire.com (opens in a new tab)");
+            branch.append(changeLink);
+        }
         const activity = node("section", null, "trail-activity");
         const sessions = node("section", null, "trail-sessions");
         const memories = node("section", null, "trail-memories");
@@ -915,6 +1026,6 @@ export function renderTrail(target, { detail, repository }, { get, back, fixFind
     if (first) select(first);
     else if (body) showDescription();
     else panel.append(node("p", "No changes are attached to this trail.", "muted"));
-    return () => { stopChange?.(); stopTimeline(); };
+    return () => { stopMetadata(); stopChange?.(); stopTimeline(); };
 }
 
