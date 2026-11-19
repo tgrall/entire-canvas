@@ -5,6 +5,8 @@
 .search-form > button { justify-self: start; }
 .search-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .search-result { grid-template-columns: minmax(0, 1fr); }
+.search-result-title { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.search-result-icon { flex: none; margin-top: 2px; color: var(--text-color-muted, #656d76); }
 .search-snippet { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .search-view button:disabled { opacity: .6; cursor: default; }
 .search-view [role="status"]:not(:empty) { margin-bottom: 10px; }

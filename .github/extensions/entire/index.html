@@ -80,20 +80,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--font-
   OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   -->
   <nav aria-label="Entire views">
-    <button data-tab="checkpoints" aria-selected="true">
-      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="3"/>
-        <line x1="3" x2="9" y1="12" y2="12"/>
-        <line x1="15" x2="21" y1="12" y2="12"/>
-      </svg>Checkpoints
-    </button>
-    <button data-tab="sessions" aria-selected="false">
-      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/>
-        <path d="M8 12h.01M12 12h.01M16 12h.01"/>
-      </svg>Sessions
-    </button>
-    <button data-tab="trails" aria-selected="false">
+    <button data-tab="trails" aria-selected="true">
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="6" cy="19" r="3"/>
         <path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/>
@@ -117,6 +104,19 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--font-
         <path d="M6.003 5.125a4 4 0 0 0-2.526 5.77"/>
       </svg>Brain
     </button>
+    <button data-tab="sessions" aria-selected="false">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/>
+        <path d="M8 12h.01M12 12h.01M16 12h.01"/>
+      </svg>Sessions
+    </button>
+    <button data-tab="checkpoints" aria-selected="false">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"/>
+        <line x1="3" x2="9" y1="12" y2="12"/>
+        <line x1="15" x2="21" y1="12" y2="12"/>
+      </svg>Checkpoints
+    </button>
   </nav>
 </header>
 <main id="content" aria-live="polite"></main>
@@ -132,7 +132,7 @@ import { entireExternalLink, entireRepositoryUrl } from "./external-link.mjs";
 const content = document.querySelector("#content");
 const repo = document.querySelector("#repository");
 const status = document.querySelector("#status");
-let overview, tab = "checkpoints", generation = 0;
+let overview, tab = document.querySelector("nav button[data-tab]").dataset.tab, generation = 0;
 let trailStatus = "open", activeTrail, stopTrailPaging, hostedSession;
 let stopSessionPaging;
 let stopBrain;
@@ -422,6 +422,7 @@ async function pollNavigation() {
         setTimeout(pollNavigation, 750);
     }
 }
+selectTab(tab);
 refresh().then(pollNavigation);
 </script>
 </body>

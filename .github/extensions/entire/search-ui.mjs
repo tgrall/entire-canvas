@@ -7,6 +7,15 @@ const node = (tag, text, cls) => {
     return element;
 };
 
+function resultIcon(type) {
+    const tab = type === "session" ? "sessions" : type === "trail" ? "trails"
+        : type === "checkpoint" || type === "commit" ? "checkpoints" : null;
+    if (!tab) return null;
+    const icon = document.querySelector(`nav button[data-tab="${tab}"] svg`)?.cloneNode(true);
+    if (icon) icon.setAttribute("class", "search-result-icon");
+    return icon;
+}
+
 export function renderSearch(target, { get, state, openCheckpoint, openSession }) {
     let disposed = false, generation = 0;
     const view = node("section", null, "search-view");
@@ -66,7 +75,11 @@ export function renderSearch(target, { get, state, openCheckpoint, openSession }
             const row = node("div", null, "row search-result");
             const open = node("button", null, "row-main");
             open.type = "button";
-            open.append(node("strong", hit.title || hit.id), node("span",
+            const title = node("span", null, "search-result-title");
+            const icon = resultIcon(hit.type);
+            if (icon) title.append(icon);
+            title.append(node("strong", hit.title || hit.id));
+            open.append(title, node("span",
                 [hit.type, hit.id, hit.repo, hit.author, hit.date, hit.branch].filter(Boolean).join(" · "), "muted"));
             if (hit.snippet) open.append(node("p", hit.snippet, "search-snippet"));
             if (hit.type === "session") open.addEventListener("click", () => openSession(hit.id));

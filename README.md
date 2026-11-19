@@ -22,7 +22,7 @@ The trail-wide **Timeline** in the left pane below the changes shows description
 
 ## Requirements and usage
 
-Install the [Entire CLI](https://docs.entire.io/installation) (0.12.0 or later) and Git. Enable Entire in the repository you want to explore. Reload Copilot extensions and open the **Entire** canvas. For local testing, the repository is temporarily hard-coded in `.github/extensions/entire/extension.mjs` at `TODO : HARD CODED PATH TGRALL`.
+Install the [Entire CLI](https://docs.entire.io/installation) (0.12.0 or later) and Git. Enable Entire in the repository you want to explore. Reload Copilot extensions and open the **Entire** canvas, which starts on the **Trails** tab. For local testing, the repository is temporarily hard-coded in `.github/extensions/entire/extension.mjs` at `TODO : HARD CODED PATH TGRALL`.
 
 Checkpoints show the current branch's latest 100 results and their CLI detail. Use the filter icon to narrow those results by agent. Checkpoints, Sessions, Trails, and Findings share the same filter button and checked-option menu. Trails and hosted sessions require an `entire://` origin and a saved Entire login. Brain status requires the Entire brain plugin. Errors, including a missing CLI or plugin, are displayed in the canvas.
 
@@ -32,7 +32,7 @@ Open a hosted session to read its transcript, fetched with `entire api --jurisdi
 
 Transcript prompts show the first checkpoint author's GitHub avatar when available; replies use Entire's agent logos. Initials are shown when an avatar or logo is unavailable.
 
-The **Search** tab runs `entire search "<q>" --json --compact`, scoped to the configured repository. Use inline `author:`, `date:week` / `date:month`, and `branch:` filters, or the labeled filter fields. It requires Entire login and a CLI version supporting compact search. Ranked results show their type, ID, author, date, branch, and available match snippets. Checkpoint and commit hits open checkpoint detail; session hits open session detail. **Back to search** restores the results. **Send to Copilot** queues the top five result IDs (or all when fewer), with their types, repositories, and query context, for read-only investigation in the current conversation. It does not modify Entire data.
+The **Search** tab runs `entire search "<q>" --json --compact`, scoped to the configured repository. Use inline `author:`, `date:week` / `date:month`, and `branch:` filters, or the labeled filter fields. It requires Entire login and a CLI version supporting compact search. Ranked results show their type, ID, author, date, branch, and available match snippets, with the matching tab icon where available. Checkpoint and commit hits open checkpoint detail; session hits open session detail. **Back to search** restores the results. **Send to Copilot** queues the top five result IDs (or all when fewer), with their types, repositories, and query context, for read-only investigation in the current conversation. It does not modify Entire data.
 
 The **Brain** tab summarizes memories, documents, conversations, freshness, source coverage, and background update status. Run `overview`, `brief`, `query`, `get`, or `multi-get` using the command form; results are displayed as readable records, with missing IDs explicitly reported alongside partial results. These commands require the Entire Brain plugin and an existing brain.
 
