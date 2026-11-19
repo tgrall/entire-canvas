@@ -24,6 +24,13 @@
 }
 .transcript-avatar-user { color: var(--true-color-blue, #0969da); }
 .transcript-avatar-checkpoint { border-color: transparent; background: transparent; }
+.transcript-avatar-activity { font-size: 15px; background: transparent; }
+.transcript-activity-toggle {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    width: 100%; padding: 8px 10px; text-align: left; border-radius: 8px;
+    background: var(--transcript-sunken);
+}
+.transcript-activity-toggle:hover, .transcript-activity-toggle:focus-visible { background: var(--transcript-hover); color: inherit; }
 .transcript-prompt { min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--transcript-border); border-radius: 10px; }
 .transcript-reply { min-width: 0; display: flex; flex-direction: column; gap: 8px; padding-top: 2px; }
 .transcript-meta { margin-top: 2px; }

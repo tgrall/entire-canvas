@@ -207,6 +207,7 @@ function toolCallRow(toolCall, ctx) {
     const known = ctx.subagents.get(toolCall.id);
     if (known) markSubagent(known);
     sync();
+    if (ctx.isBulkExpanded() && !subagent) setExpanded(true);
     return row;
 }
 
@@ -269,6 +270,79 @@ function checkpointRow(checkpoint) {
     return row;
 }
 
+function renderTurn(item, agent, ctx) {
+    const turn = node("section", null, "transcript-turn");
+    if (item.userMessage) turn.append(userRow(item.userMessage, item));
+
+    const messages = item.assistantMessages;
+    const finalResponse = messages.findLastIndex(message => message.content.trim() || message.imageCount);
+    const parts = [];
+    messages.forEach((message, index) => {
+        if (message.content.trim() || message.imageCount) {
+            const row = assistantRow({ ...message, toolCalls: [] }, agent, ctx);
+            parts.push({ row, message, kind: "message", isHidden: () => index !== finalResponse });
+            turn.append(row);
+        }
+        for (const toolCall of message.toolCalls ?? []) {
+            const row = assistantRow({ ...message, content: "", imageCount: 0, toolCalls: [toolCall] }, agent, ctx);
+            const tool = ctx.rows.get(toolCall.id);
+            parts.push({ row, kind: "tool", isHidden: () => !tool.isSubagent() });
+            turn.append(row);
+        }
+    });
+    for (const checkpoint of item.checkpoints) turn.append(checkpointRow(checkpoint));
+    if (!parts.length) return turn;
+
+    const summary = node("div", null, "transcript-row transcript-activity");
+    const marker = node("span", "≡", "transcript-avatar transcript-avatar-activity");
+    marker.setAttribute("aria-hidden", "true");
+    const label = node("span");
+    let expanded = false;
+    let expandedByBulk = false;
+    const toggle = button(null, () => setExpanded(!expanded), "transcript-activity-toggle");
+    toggle.append(label, chevron());
+    summary.append(marker, toggle);
+
+    const hasTools = () => parts.some(part => part.kind === "tool" && part.isHidden());
+    const refresh = () => {
+        const hidden = parts.filter(part => part.isHidden());
+        for (const part of parts) part.row.hidden = part.isHidden() && !expanded;
+        if (!hidden.length) {
+            summary.remove();
+            return;
+        }
+        let hiddenMessages = 0, hiddenResponses = 0, hiddenTools = 0;
+        for (const part of hidden) {
+            if (part.kind === "tool") hiddenTools++;
+            else if ((part.message.toolCalls ?? []).some(toolCall => ctx.subagents.has(toolCall.id))) hiddenResponses++;
+            else hiddenMessages++;
+        }
+        label.textContent = [
+            hiddenMessages ? count(hiddenMessages, "message") : null,
+            hiddenResponses ? count(hiddenResponses, "response") : null,
+            hiddenTools ? count(hiddenTools, "tool call") : null,
+        ].filter(Boolean).join(", ");
+        toggle.setAttribute("aria-expanded", String(expanded));
+        if (summary.parentNode !== turn || summary.nextElementSibling !== hidden[0].row) {
+            turn.insertBefore(summary, hidden[0].row);
+        }
+    };
+    const setExpanded = value => { expanded = value; refresh(); };
+    const setBulkExpanded = value => {
+        if (value && hasTools()) {
+            expandedByBulk = true;
+            setExpanded(true);
+        } else if (!value && expandedByBulk) {
+            expandedByBulk = false;
+            setExpanded(false);
+        }
+    };
+    ctx.groups.add({ refresh, setBulkExpanded });
+    refresh();
+    if (ctx.isBulkExpanded()) setBulkExpanded(true);
+    return turn;
+}
+
 function renderTimeline(messages, checkpoints, ctx, agent) {
     const timeline = node("div", null, "transcript-timeline");
     for (const item of groupIntoTurns(messages, checkpoints)) {
@@ -276,12 +350,7 @@ function renderTimeline(messages, checkpoints, ctx, agent) {
             timeline.append(checkpointRow(item.checkpoint));
             continue;
         }
-        const turn = node("section", null, "transcript-turn");
-        if (item.userMessage) turn.append(userRow(item.userMessage, item));
-        for (const message of item.assistantMessages) {
-            if (message.content.trim() || message.toolCalls?.length || message.imageCount) turn.append(assistantRow(message, agent, ctx));
-        }
-        for (const checkpoint of item.checkpoints) turn.append(checkpointRow(checkpoint));
+        const turn = renderTurn(item, agent, ctx);
         if (turn.childElementCount) timeline.append(turn);
     }
     return timeline;
@@ -294,9 +363,11 @@ function renderTimeline(messages, checkpoints, ctx, agent) {
  */
 export function renderSessionTranscript(target, data, { get }) {
     let alive = true;
+    let expandedAll = false;
     const agent = data.session?.agent ?? null;
     const ctx = {
-        get, alive: () => alive, rows: new Map(), subagents: new Map(), model: data.session?.model ?? null,
+        get, alive: () => alive, rows: new Map(), groups: new Set(), subagents: new Map(), model: data.session?.model ?? null,
+        isBulkExpanded: () => expandedAll,
         ref: { id: data.id, repository: data.repository, repositoryId: data.repositoryId, jurisdiction: data.jurisdiction },
     };
     const root = node("div", null, "transcript");
@@ -318,11 +389,10 @@ export function renderSessionTranscript(target, data, { get }) {
     toolbar.append(node("span", [count(prompts, "prompt"), count(toolCount, "tool call")].join(" · "), "muted"));
     const subagentStatus = node("span", "Loading subagents…", "muted transcript-subagent-status");
     toolbar.append(subagentStatus);
-    let expandedAll = false;
     const expandAll = button("Expand tool calls", () => {
         expandedAll = !expandedAll;
         expandAll.textContent = expandedAll ? "Collapse tool calls" : "Expand tool calls";
-        // Bulk expansion never starts subagent transcript reads.
+        for (const group of ctx.groups) group.setBulkExpanded(expandedAll);
         for (const row of ctx.rows.values()) if (!row.isSubagent()) row.setExpanded(expandedAll);
     }, "transcript-expand");
     if (toolCount) toolbar.append(expandAll);
@@ -340,6 +410,7 @@ export function renderSessionTranscript(target, data, { get }) {
             if (!alive) return;
             for (const [key, summary] of indexSubagents(subagents)) ctx.subagents.set(key, summary);
             for (const [key, summary] of ctx.subagents) ctx.rows.get(key)?.markSubagent(summary);
+            for (const group of ctx.groups) group.refresh();
             subagentStatus.textContent = subagents.length ? count(subagents.length, "subagent") : "";
             // Root subagents whose launching call the transcript does not show stay reachable.
             const missing = nestedSubagents(ctx.subagents, null).filter(summary => !ctx.rows.has(launchKey(summary)));
