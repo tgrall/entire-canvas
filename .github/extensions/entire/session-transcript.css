@@ -8,7 +8,7 @@
 .transcript-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
 .transcript-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .transcript-toolbar .transcript-expand { margin-left: auto; font-size: 12px; padding: 3px 8px; }
-.transcript-subagent-status:empty { display: none; }
+.transcript [hidden], .transcript-subagent-status:empty { display: none; }
 .transcript-retry { font-size: 12px; padding: 2px 8px; }
 .transcript-timeline { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .transcript-turn { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
