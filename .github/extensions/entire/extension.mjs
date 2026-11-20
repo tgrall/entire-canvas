@@ -49,6 +49,7 @@ const assets = new Map(await Promise.all([
     ["entire-symbol-light-icon.svg", "entire-symbol-light-icon.svg", "image/svg+xml"],
     ["trail-ui.mjs", "trail-ui.mjs", "text/javascript"],
     ["trail-metadata.mjs", "trail-metadata.mjs", "text/javascript"],
+    ["agent-cards.mjs", "agent-cards.mjs", "text/javascript"],
     ["finding-link.mjs", "finding-link.mjs", "text/javascript"],
     ["timeline.mjs", "timeline.mjs", "text/javascript"],
     ["trail.css", "trail.css", "text/css"],

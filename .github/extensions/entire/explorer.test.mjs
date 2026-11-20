@@ -174,6 +174,27 @@ test("refreshes merge readiness for the selected change in its jurisdiction", as
     ]);
 });
 
+test("reads a change's agent runs, keeping valid agents and labelling legacy history as readings", async () => {
+    const calls = [];
+    const agent = name => ({ agent: { id: `id-${name}`, name, preset: null }, signal: { value_type: "boolean", polarity: "lower_is_better" },
+        reading: null, trend_delta: null, history: [{ run_id: "run-1", boolean_value: false }, { kind: "canceled", run_id: "run-2" }] });
+    const monitor = { key: "slop", label: "Slop", value_type: "size", polarity: "lower_is_better", state: "evaluated" };
+    const explorer = createExplorer("/repo", async (command, args) => {
+        calls.push([command, ...args]);
+        return JSON.stringify({ status: "open", agents: [agent("Code review"), { ...agent("Broken"), signal: { value_type: "score" } }],
+            monitors: [monitor, { key: "drift" }] });
+    }, "entire");
+    const params = { id: "37", repositoryId: "01KAB123450000000000000001", jurisdiction: "us" };
+    await assert.rejects(explorer.read("change-agents", { ...params, id: "37?x=1" }), /Invalid change reference/);
+    const result = await explorer.read("change-agents", params);
+    assert.deepEqual(calls, [["entire", "api", "--jurisdiction", "us", "--method", "GET",
+        `/api/v1/repos/${params.repositoryId}/changes/37?agent_history=runs`]]);
+    assert.equal(result.status, "open");
+    assert.deepEqual(result.agents.map(item => [item.agent.name, item.latest_run, item.waiting_for, item.history.map(entry => entry.kind)]),
+        [["Code review", null, null, ["reading", "canceled"]]]);
+    assert.deepEqual(result.monitors, [monitor]);
+});
+
 test("reads finding replies and a lifecycle note from the change's discussion", async () => {
     const repositoryId = "01KAB123450000000000000001";
     const discussionId = "01KAB123450000000000000002";

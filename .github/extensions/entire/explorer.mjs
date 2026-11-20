@@ -16,6 +16,31 @@ export const repositoryName = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/;
 export const positiveNumber = /^[1-9][0-9]*$/;
 const entireId = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 const nullableString = value => (typeof value === "string" ? value : null);
+const valueTypes = new Set(["percent", "size", "boolean"]);
+const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
+
+// Mirrors Entire.com's trail-detail parsing: legacy history entries are readings, and one
+// malformed agent is dropped rather than hiding every card.
+export function changeAgents(agents) {
+    if (!Array.isArray(agents)) return [];
+    return agents.filter(agent => record(agent) && record(agent.agent) && typeof agent.agent.id === "string"
+        && typeof agent.agent.name === "string" && record(agent.signal) && valueTypes.has(agent.signal.value_type)
+        && (agent.reading === null || record(agent.reading)) && (agent.latest_run == null || record(agent.latest_run))
+        && Array.isArray(agent.history))
+        .map(agent => ({
+            ...agent,
+            latest_run: agent.latest_run ?? null,
+            waiting_for: agent.waiting_for ?? null,
+            history: agent.history.filter(record).map(entry => ({ ...entry, kind: entry.kind ?? "reading" })),
+        }));
+}
+
+export function changeMonitors(monitors) {
+    if (!Array.isArray(monitors)) return [];
+    return monitors.filter(monitor => record(monitor) && typeof monitor.key === "string"
+        && typeof monitor.label === "string" && valueTypes.has(monitor.value_type)
+        && (monitor.history == null || Array.isArray(monitor.history)));
+}
 const subagentSummary = summary => ({
     subagentId: summary.subagentId,
     toolUseId: nullableString(summary.toolUseId),
@@ -314,6 +339,18 @@ export function createExplorer(repoPath, execute = run, cliPath) {
                 throw new Error("Entire returned unrecognized merge readiness.");
             }
             return { ...result, ready_for_review: change.ready_for_review };
+        }
+        if (route === "change-agents") {
+            const { id, repositoryId, jurisdiction } = params;
+            if (!/^[1-9][0-9]*$/.test(id ?? "") || !entireId.test(repositoryId ?? "")) {
+                throw new Error("Invalid change reference.");
+            }
+            if (!/^[a-z][a-z0-9-]{0,31}$/.test(jurisdiction ?? "")) throw new Error("Invalid Entire jurisdiction.");
+            // Same read Entire.com's trail detail proxies; `runs` keeps canceled runs in each agent's history.
+            const change = await json(["api", "--jurisdiction", jurisdiction, "--method", "GET",
+                `/api/v1/repos/${repositoryId}/changes/${id}?agent_history=runs`], 45000);
+            if (typeof change?.status !== "string") throw new Error("Entire returned an unrecognized change.");
+            return { status: change.status, agents: changeAgents(change.agents), monitors: changeMonitors(change.monitors) };
         }
         if (route === "hosted-sessions") {
             const query = new URLSearchParams({ scope: "all", limit: "30", includeFacets: "true" });

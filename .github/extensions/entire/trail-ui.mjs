@@ -5,6 +5,7 @@ import { changeDiffUrl, findingDiffUrl } from "./finding-link.mjs";
 import { choiceFilter } from "./filter-ui.mjs";
 import { entireExternalLink, entireRepositoryUrl } from "./external-link.mjs";
 import { renderTrailMetadata } from "./trail-metadata.mjs";
+import { loadAgentCards } from "./agent-cards.mjs";
 
 const rows = value => Array.isArray(value) ? value.filter(row => row && typeof row === "object") : [];
 const numbered = row => Number.isSafeInteger(row.number) && row.number > 0;
@@ -316,22 +317,6 @@ export function mergeCard(change) {
     }
     if (group.childElementCount) card.append(group);
     return card;
-}
-
-function reviewCards(change) {
-    const reviews = rows(change.mergeability?.gates).filter(gate => /review|slop/i.test(gate.gate_key || gate.gate_type || ""));
-    if (!reviews.length) return null;
-    const group = node("div", null, "trail-reviews");
-    for (const review of reviews) {
-        const card = node("div", null, "trail-card trail-card-head");
-        const header = node("div", null, "trail-bar");
-        header.append(node("strong", label(review.gate_key || review.gate_type)));
-        if (review.status) header.append(badge(review.status));
-        card.append(header);
-        if (review.rationale) card.append(node("div", review.rationale, "muted"));
-        group.append(card);
-    }
-    return group;
 }
 
 function gateRow(title, info, tone, tag = "div") {
@@ -967,11 +952,13 @@ export function renderTrail(target, { detail, repository }, { get, back, fixFind
         const sessions = node("section", null, "trail-sessions");
         const memories = node("section", null, "trail-memories");
         const findings = node("section", null, "trail-findings");
-        const reviews = reviewCards(change);
+        const agents = node("section", null, "trail-agents");
+        agents.setAttribute("aria-label", "Agents");
         const readiness = node("div");
         readiness.append(mergeCard(change));
-        panel.replaceChildren(bar, branch, ...(reviews ? [reviews] : []), readiness, findings, sessions, memories, activity);
+        panel.replaceChildren(bar, branch, agents, readiness, findings, sessions, memories, activity);
         const jurisdiction = detail.project?.jurisdiction;
+        const stopAgents = loadAgentCards(agents, change, jurisdiction, get);
         const readinessRequest = new AbortController();
         if (change.status === "open" && change.repositoryId && jurisdiction) {
             get("change-mergeability", { id: change.number, repositoryId: change.repositoryId, jurisdiction },
@@ -1001,7 +988,7 @@ export function renderTrail(target, { detail, repository }, { get, back, fixFind
         const stopSessions = renderChangeSessions(sessions, change, get, openSession);
         const stopMemories = renderMemories(memories, change, jurisdiction, get);
         const stopActivity = renderActivity(activity, change, get);
-        stopChange = () => { readinessRequest.abort(); stopFindings(); stopSessions(); stopMemories(); stopActivity(); };
+        stopChange = () => { readinessRequest.abort(); stopAgents(); stopFindings(); stopSessions(); stopMemories(); stopActivity(); };
     }
     for (const [repo, entries] of groups) {
         const group = node("section");

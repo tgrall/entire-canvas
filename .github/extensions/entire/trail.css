@@ -140,9 +140,68 @@
 .trail-branch .trail-view-changes { margin-inline-start: auto; padding: 5px 10px; border: 1px solid var(--trail-border); border-radius: 8px; background: var(--background-color-default, Canvas); color: inherit; font-size: inherit; text-decoration: none; white-space: nowrap; }
 .trail-branch .trail-view-changes:hover { background: var(--trail-selected); }
 .trail-card-head { padding: 12px; }
-.trail-reviews { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px; margin-bottom: 12px; }
-.trail-reviews .trail-bar { margin: 0; }
-.trail-reviews .muted { margin-top: 5px; }
+.trail-agents {
+    --trail-monitor-success-text: light-dark(#338023, #73ed4c);
+    --trail-monitor-success-fill: light-dark(#52d337, #36a82d);
+    --trail-monitor-success-icon: light-dark(#2b661b, #112f0a);
+    --trail-monitor-warning-text: light-dark(oklch(55.5% 0.163 48.998), oklch(82.8% 0.189 84.429));
+    --trail-monitor-warning-fill: light-dark(oklch(76.9% 0.188 70.08), oklch(66.6% 0.179 58.318));
+    --trail-monitor-warning-icon: light-dark(oklch(47.3% 0.137 46.201), oklch(27.9% 0.077 45.635));
+    --trail-monitor-neutral-fill: light-dark(#f2f2f2, #333333);
+    --trail-dashed-border: light-dark(#cdcdcd, #4f4f4f);
+    --trail-monitor-marker-fill: light-dark(#0f0f0f, #f2f2f2);
+    --trail-monitor-marker-stroke: var(--background-color-default, light-dark(#fff, #161b22));
+    --trail-monitor-evaluating-pulse: light-dark(#cdcdcd, #707070);
+    --trail-gate-neutral-mark: light-dark(#4f4f4f, #bbbbbb);
+    container-type: inline-size;
+    display: grid;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+.trail-agents[hidden] { display: none; }
+.trail-monitor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.trail-monitor-grid[data-columns="1"] { grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 40rem) {
+    .trail-monitor-grid[data-columns="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .trail-monitor-grid[data-columns="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.trail-monitor-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 92px; box-sizing: border-box; padding: 12px; border: 1px solid var(--trail-border); border-radius: 12px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.04); }
+.trail-monitor-head { display: flex; align-items: center; gap: 6px; min-width: 0; height: 16px; font-size: 14px; line-height: 16px; }
+.trail-monitor-label { margin: 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.trail-monitor-status { flex: none; margin-top: -1px; height: 16px; padding: 0 6px; border-radius: 999px; background: var(--trail-soft); font-size: 10px; line-height: 16px; }
+.trail-monitor-status[data-danger] { color: light-dark(#a40e26, #ffb1b8); background: light-dark(#ffe2e2, #522932); }
+.trail-monitor-value { flex: none; margin-inline-start: auto; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.trail-monitor-value[data-tone="success"] { color: var(--trail-monitor-success-text); }
+.trail-monitor-value[data-tone="warning"] { color: var(--trail-monitor-warning-text); }
+.trail-monitor-value[data-tone="muted"] { color: var(--text-color-muted, light-dark(#707070, #bbbbbb)); }
+.trail-monitor-chart { display: flex; gap: 3px; width: 100%; height: 40px; }
+.trail-monitor-column { position: relative; flex: 1; min-width: 0; height: 40px; }
+.trail-monitor-column-body { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; border-radius: 2px; background: var(--trail-monitor-neutral-fill); }
+.trail-monitor-column[data-state="empty"] .trail-monitor-column-body {
+    background-color: transparent;
+    background-image:
+        repeating-linear-gradient(to right, var(--trail-dashed-border) 0, var(--trail-dashed-border) 4px, transparent 4px, transparent 8px),
+        repeating-linear-gradient(to bottom, var(--trail-dashed-border) 0, var(--trail-dashed-border) 4px, transparent 4px, transparent 8px),
+        repeating-linear-gradient(to right, var(--trail-dashed-border) 0, var(--trail-dashed-border) 4px, transparent 4px, transparent 8px),
+        repeating-linear-gradient(to bottom, var(--trail-dashed-border) 0, var(--trail-dashed-border) 4px, transparent 4px, transparent 8px);
+    background-position: top left, top right, bottom left, top left;
+    background-repeat: no-repeat;
+    background-size: 100% 1px, 1px 100%, 100% 1px, 1px 100%;
+}
+.trail-monitor-tile { position: absolute; inset: 0; display: grid; place-items: center; }
+.trail-monitor-tile[data-tone="success"] { color: var(--trail-monitor-success-icon); background: var(--trail-monitor-success-fill); }
+.trail-monitor-tile[data-tone="warning"] { color: var(--trail-monitor-warning-icon); background: var(--trail-monitor-warning-fill); }
+.trail-monitor-bar { position: absolute; inset: 0; transform-origin: bottom; }
+.trail-monitor-bar[data-tone="success"] { background: var(--trail-monitor-success-fill); }
+.trail-monitor-bar[data-tone="warning"] { background: var(--trail-monitor-warning-fill); }
+.trail-monitor-icon { position: relative; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.66667; stroke-linecap: round; stroke-linejoin: round; }
+.trail-monitor-icon.is-down { transform: rotate(180deg); }
+.trail-monitor-ended { color: var(--trail-gate-neutral-mark); }
+.trail-monitor-pulse { position: absolute; inset: 0; background: var(--trail-monitor-evaluating-pulse); animation: trail-monitor-column-pulse 1.8s ease-in-out infinite; will-change: opacity; }
+@keyframes trail-monitor-column-pulse { 0%, 100% { opacity: 0.16; } 50% { opacity: 0.58; } }
+@media (prefers-reduced-motion: reduce) { .trail-monitor-pulse { display: none; animation: none; } }
+.trail-monitor-marker { position: absolute; z-index: 1; bottom: -6px; left: 50%; width: 13px; height: 9px; transform: translateX(-50%); pointer-events: none; }
+.trail-monitor-marker path { fill: var(--trail-monitor-marker-fill); stroke: var(--trail-monitor-marker-stroke); }
 .trail-badge[data-state="passed"] { color: light-dark(#216e39, #7ee787); }
 .trail-badge[data-state="failed"] { color: var(--true-color-red, #cf222e); }
 .trail-merge { background: var(--background-color-default, Canvas); box-shadow: 0 1px 3px #0001; }

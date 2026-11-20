@@ -10,6 +10,8 @@ The trail subtitle follows Entire's metadata row: colored status and type SVGs, 
 
 The unofficial Marvin loader follows the canvas theme and respects reduced-motion settings. To replace it, update `loader.mjs` and `loader.css` while keeping the `createLoader(message, { compact })` interface.
 
+The selected change opens with Entire's agent status cards, ported from Entire.com's `ChangeAgents`, `MonitorGrid`, and `MonitorCard`. Each agent (for example **Code review** or **Slop**) shows its latest verdict in green or amber over its last six runs. A run in flight pulses in the rightmost column, and canceled or failed runs show ✕. Hover over a column to preview that run's value. Repository runner monitors follow the agents. The cards read `GET /api/v1/repos/{repository}/changes/{number}?agent_history=runs` through `entire api`. On open changes they refresh every 5 seconds while a run is queued or running and every 30 seconds otherwise, skipping refreshes while the canvas is hidden.
+
 On open changes, the merge-readiness card starts with the trail's snapshot and refreshes independently through Entire's read-only mergeability endpoint. The card summarizes blockers, shows branch lag and gate status, and expands **Checks** to show CI runs or explain why none are listed. Use **Open in Entire** for merge, approval, and branch-update controls.
 
 **View changes** sits in the branch comparison block and opens the selected change's Entire.com diff in a new tab.
