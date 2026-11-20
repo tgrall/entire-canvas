@@ -109,15 +109,12 @@ async function startServer(repoPath, send) {
             }
             try {
                 const params = Object.fromEntries(url.searchParams);
-                if (Object.keys(params).some(key => !["action", "repository", "backup", "title", "confirmed", "newTerminal"].includes(key))) {
+                if (Object.keys(params).some(key => !["action", "repository", "backup", "title", "newTerminal"].includes(key))) {
                     throw new Error("Unsupported setup parameter.");
                 }
                 const action = params.action ?? "terminal";
                 setupCommand(action, params, { platform: process.platform });
                 const definition = setupActions[action];
-                if (definition.confirmation && params.confirmed !== "true") {
-                    throw new Error("Review and confirm this action in the setup guide before running it.");
-                }
                 const cli = definition.cli === false ? undefined : await locateEntire();
                 const command = setupCommand(action, params, { platform: process.platform, cli });
                 const environment = cli && isAbsolute(cli) ? `export PATH=${shellQuote(dirname(cli))}:"$PATH" && ` : "";

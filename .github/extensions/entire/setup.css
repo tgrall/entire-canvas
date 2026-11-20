@@ -60,6 +60,7 @@
 .setup-consent { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0; font-size: 12px; }
 .setup-consent[hidden] { display: none; }
 .setup-consent input { flex: 0 0 auto; margin: 3px 0; }
+.setup-note { margin: 8px 0; font-size: 12px; color: var(--text-color-muted, #656d76); }
 .setup-action-feedback { font-size: 12px; color: var(--text-color-muted, #656d76); }
 .setup-step-body details > summary { cursor: pointer; margin: 12px 0; font-weight: 600; }
 .setup-hosting select { max-width: 100%; padding: 8px; }

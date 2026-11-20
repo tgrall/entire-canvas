@@ -4,11 +4,11 @@ export const setupActions = {
     terminal: { title: "Project terminal", cli: false },
     "install-homebrew": {
         title: "Install Entire with Homebrew", cli: false,
-        confirmation: "Install the Entire CLI and Git remote helper on this Mac using Homebrew.",
+        note: "Installs the Entire CLI and Git remote helper on this Mac using Homebrew.",
     },
     "install-script": {
         title: "Install Entire with the official script", cli: false,
-        confirmation: "Download and run Entire's installer from entire.com. It installs executables in ~/.local/bin.",
+        note: "Downloads and runs Entire's installer from entire.com. It installs executables in ~/.local/bin.",
     },
     version: { title: "Check Entire installation" },
     enable: { title: "Enable session tracking" },
@@ -17,29 +17,29 @@ export const setupActions = {
     login: { title: "Sign in to Entire" },
     mirror: {
         title: "Mirror a GitHub repository",
-        confirmation: "Host a copy of the GitHub repository you select on Entire. Review access and region in the wizard.",
+        note: "Hosts a copy of the GitHub repository you select on Entire. Review access and region in the wizard.",
     },
     "create-repository": { title: "Create an Entire repository" },
     "create-project": { title: "Create an Entire project" },
     connect: {
         title: "Connect this checkout to Entire",
-        confirmation: "Change this checkout's origin to Entire, preserving the existing origin under the backup name when supplied.",
+        note: "Changes this checkout's origin to Entire. An existing origin is kept under the backup name when supplied.",
     },
     push: {
         title: "Publish this branch",
-        confirmation: "Upload this branch's source code and, when enabled, recorded session logs. I have reviewed repository visibility.",
+        note: "Uploads this branch's source code and, when enabled, recorded session logs. Check repository visibility first.",
     },
     trail: {
         title: "Create a Trail",
-        confirmation: "Create a Trail and publish its branch. This does not commit changes or switch this checkout.",
+        note: "Creates a Trail and publishes its branch. This does not commit changes or switch this checkout.",
     },
     brain: {
         title: "Build the local Brain",
-        confirmation: "Install the Brain plugin and build local repository context without token-spending backfill or a background watcher.",
+        note: "Installs the Brain plugin and builds local repository context without token-spending backfill or a background watcher.",
     },
     "brain-background": {
         title: "Enable background Brain updates",
-        confirmation: "Enable backfill and a machine-wide watcher. Background distillation can spend agent tokens.",
+        note: "Enables backfill and a machine-wide watcher. Background distillation can spend agent tokens.",
     },
 };
 

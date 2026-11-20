@@ -10,6 +10,8 @@ const enablementPrompt = `Follow every step in the Entire setup guide open in th
 
 Use the guide's supported commands and checks rather than guessing. Stop and ask me whenever a choice or confirmation is needed. Never report a step complete unless its result has been verified.`;
 
+const firstTrailPrompt = "Create a new trail and branch to update the README. Update the README to explain that this repository has joined the Rebellion, commit and push. Use the native Entire canvas's open_trail action, replacing [number] with the new trail's number. Open trail [number].";
+
 const node = (tag, text, cls) => {
     const element = document.createElement(tag);
     if (text != null) element.textContent = text;
@@ -67,7 +69,7 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
     const pageDocument = document;
     let disposed = false, checking = false, timer, nextStep, launching = false;
     let state = overview;
-    let localChecks = {}, cloudChecks = {}, cloudRefresh;
+    let localChecks = {}, cloudChecks = {}, cloudRefresh, trailsButton;
     const stages = new Map(), actions = [];
     const view = node("section", null, "setup-view");
     view.append(node("h2", section === "brain" ? "Add a Brain to this project" : "Your path to a first Trail"),
@@ -149,14 +151,7 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
         });
         const { wrapper: commandBlock, pre: command, button: copy } = copyBlock("", `${definition.title}: copy command`);
         card.append(commandBlock);
-        let consent;
-        if (definition.confirmation) {
-            const label = node("label", null, "setup-consent");
-            consent = node("input");
-            consent.type = "checkbox";
-            label.append(consent, node("span", definition.confirmation));
-            card.append(label);
-        }
+        if (definition.note) card.append(node("p", definition.note, "setup-note"));
         const newLabel = node("label", null, "setup-consent");
         const newTerminal = node("input");
         newTerminal.type = "checkbox";
@@ -174,10 +169,9 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
             try { command.textContent = setupCommand(id, values(), { platform: state.platform }); }
             catch (error) { command.textContent = error.message; valid = false; }
             copy.disabled = !valid;
-            run.disabled = launching || !valid || !ready() || Boolean(consent && !consent.checked);
+            run.disabled = launching || !valid || !ready();
         }
         for (const { input } of inputs) input.addEventListener("input", update);
-        consent?.addEventListener("change", update);
         run.addEventListener("click", async () => {
             if (run.disabled) return;
             launching = true;
@@ -185,13 +179,11 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
             feedback.className = "setup-action-feedback";
             feedback.textContent = "Opening tutorial terminal...";
             try {
-                await get("setup-terminal", { action: id, ...values(), ...(consent ? { confirmed: "true" } : {}),
-                    ...(newTerminal.checked ? { newTerminal: "true" } : {}) },
+                await get("setup-terminal", { action: id, ...values(), ...(newTerminal.checked ? { newTerminal: "true" } : {}) },
                     { method: "POST", headers: { "X-Entire-Canvas-Action": "setup-terminal" } });
                 if (disposed) return;
                 newTerminal.checked = false;
                 feedback.textContent = "Command sent to the tutorial terminal. Finish there; only verified results check off the step.";
-                if (consent) consent.checked = false;
                 await checkProgress();
             } catch (error) {
                 if (!disposed) {
@@ -209,7 +201,7 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
     const enabled = () => installed() && state.status.enabled;
     const hosted = () => enabled() && state.hosted;
     if (section !== "brain" || !installed()) {
-        const install = stage("install", "Install Entire CLI", "The CLI runs on this project's machine. Nothing is installed until you choose an action and confirm it.");
+        const install = stage("install", "Install Entire CLI", "The CLI runs on this project's machine. Nothing is installed until you run one of these commands.");
         if (state.platform === "darwin") action(install, "install-homebrew", { description: "Recommended on macOS. Homebrew must already be installed." });
         if (["darwin", "linux"].includes(state.platform)) {
             const alternative = node("details");
@@ -270,10 +262,15 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
         ], description: "Copy the reference from the repository wizard. Choose an unused backup name. If adding origin fails after renaming, the original remote stays under that name; clear this field before retrying." });
         const publish = stage("publish", "Publish your branch", "Review repository visibility before uploading source and recorded session logs. Commit intended changes first. New repositories also need their intended base branch published.", false, { number: "4.4", parent: nested });
         action(publish, "push", { ready: hosted });
-        const trail = stage("trail", "Create your first Trail with your agent", "Ask Copilot or another coding agent to create a branch, create a Trail for that branch, update the code, commit and push, then open the Trail when ready.", false, { number: "5" });
+        const trail = stage("trail", "Create your first Trail with your agent", "Ask Copilot or another coding agent to create a branch, create a Trail for that branch, update the code, commit and push, then open the Trail in this canvas.", false, { number: "5" });
+        trailsButton = node("button", "Browse Trails");
+        trailsButton.type = "button";
+        trailsButton.hidden = true;
+        trailsButton.addEventListener("click", () => onDone?.());
         trail.append(node("p", "Copy this example into your agent's conversation. This is a prompt, not a terminal command; it does not run automatically."),
-            copyBlock("Create a new trail and branch to update the README. Update the README to explain that this repository has joined the Rebellion, commit and push. Open the trail when ready.", "Copy agent prompt").wrapper,
-            node("p", "In a Copilot-managed worktree, let the agent use the app's branch controls or the prepared branch rather than switching another session's checkout.", "muted"));
+            copyBlock(firstTrailPrompt, "Copy agent prompt").wrapper,
+            node("p", "In a Copilot-managed worktree, let the agent use the app's branch controls or the prepared branch rather than switching another session's checkout.", "muted"),
+            trailsButton);
     }
     {
         const brain = stage("brain", "Add repository memory with Brain", "Optional: build searchable repository context. Brain is not required for Trails.", section !== "brain", { number: section === "brain" ? "1" : "6" });
@@ -317,6 +314,7 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
         progress.textContent = next ? `Next: ${next.title}. ${required.filter(stage => stage.complete === true).length} of ${required.length} checks complete.`
             : "All required checks are complete.";
         done.hidden = !onDone || (section === "brain" ? stages.get("brain")?.complete !== true : !hosted());
+        if (trailsButton) trailsButton.hidden = !onDone || !hosted();
         for (const update of actions) update();
     }
     async function checkCloud() {

@@ -125,29 +125,33 @@ test("canvas explorers, Brain viewers and terminals use the opening session's pr
     assert.equal(terminals[1].input.command, `cd ${shellQuote(path)} && '/bin/entire' brain dash`);
 });
 
-test("setup actions require consent, validate arguments and execute only fixed commands in the session project", async t => {
+test("setup actions validate arguments and execute only fixed commands in the session project without consent flags", async t => {
     const { open, terminals } = await fixture(t);
     const view = await open("setup", "/project/current's worktree");
     const post = params => fetch(`${view.url}setup-terminal?${new URLSearchParams(params)}`, {
         method: "POST", headers: { "X-Entire-Canvas-Action": "setup-terminal" },
     });
     for (const params of [
-        { action: "push" }, { action: "constructor" }, { action: "terminal", command: "untrusted" },
-        { action: "connect", repository: "/gh/acme/../other", confirmed: "true" },
-        { action: "connect", repository: "/gh/acme/widget", backup: "origin", confirmed: "true" },
-        { action: "trail", title: "", confirmed: "true" },
+        { action: "constructor" }, { action: "terminal", command: "untrusted" },
+        { action: "connect", repository: "/gh/acme/../other" },
+        { action: "connect", repository: "/gh/acme/widget", backup: "origin" },
+        { action: "trail", title: "" },
     ]) assert.equal((await post(params)).status, 400);
     assert.equal(terminals.length, 0);
     const title = "Don't lose $HOME; keep `literal` text";
-    assert.equal((await post({ action: "trail", title, confirmed: "true" })).status, 200);
+    assert.equal((await post({ action: "trail", title })).status, 200);
     assert.equal(terminals[0].input.command,
         `cd '/project/current'\\''s worktree' && export PATH='/bin':"$PATH" && '/bin/entire' trail create ${shellQuote(`--title=${title}`)}`);
+    assert.equal((await post({ action: "connect", repository: "/et/acme/widget", backup: "github" })).status, 200);
+    assert.match(terminals[1].input.command, /git remote rename origin 'github' && '\/bin\/entire' repo remote add origin '\/et\/acme\/widget'/);
+    assert.equal((await post({ action: "push" })).status, 200);
+    assert.match(terminals[2].input.command, /&& git push -u origin HEAD$/);
 });
 
 test("the installer opens without locating a missing CLI", async t => {
     const { open, terminals } = await fixture(t, { cliAvailable: false });
     const view = await open("install", "/project");
-    const response = await fetch(`${view.url}setup-terminal?action=install-script&confirmed=true`, {
+    const response = await fetch(`${view.url}setup-terminal?action=install-script`, {
         method: "POST", headers: { "X-Entire-Canvas-Action": "setup-terminal" },
     });
     assert.equal(response.status, ["darwin", "linux"].includes(process.platform) ? 200 : 400);

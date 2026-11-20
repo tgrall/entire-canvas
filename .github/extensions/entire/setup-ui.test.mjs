@@ -58,7 +58,12 @@ test("disabled projects get an ordered runnable checklist, without running setup
         assert.ok(commands.includes(command), command);
     }
     assert.match(target.textContent, /spend agent tokens/);
-    assert.match(target.textContent, /Upload this branch's source code/);
+    assert.match(target.textContent, /Uploads this branch's source code/);
+    for (const title of ["Connect this checkout to Entire", "Publish this branch"]) {
+        const options = card(target, title).all().filter(element => element.tag === "label"
+            && element.children.some(child => child.type === "checkbox"));
+        assert.deepEqual(options.map(element => element.textContent), ["Open in a new terminal"], title);
+    }
     await runButton(card(target, "Enable session tracking")).events.click();
     assert.deepEqual(requests.find(args => args[0] === "setup-terminal"), ["setup-terminal", { action: "enable" }, {
         method: "POST", headers: { "X-Entire-Canvas-Action": "setup-terminal" },
@@ -79,10 +84,7 @@ test("missing CLI and scoped setup guides keep installation and terminal failure
     assert.equal(target.all().find(element => element.tag === "a").href, "https://docs.entire.com/installation");
     const install = card(target, "Install Entire with Homebrew");
     const terminal = runButton(install);
-    assert.equal(terminal.disabled, true);
-    const consent = install.all().find(element => element.type === "checkbox");
-    consent.checked = true;
-    consent.events.change();
+    assert.equal(terminal.disabled, false);
     await terminal.events.click();
     assert.match(target.textContent, /Terminal unavailable/);
     assert.equal(terminal.disabled, false);
@@ -95,10 +97,14 @@ test("missing CLI and scoped setup guides keep installation and terminal failure
     assert.equal(target.textContent.includes("entire brain setup"), true);
 });
 
-test("live progress checks update read-only boxes and preserve form inputs and consent", async t => {
+test("live progress checks update read-only boxes, preserve form inputs and run entered values without consent", async t => {
     const { target, overview } = fixture(t);
     let result = progress(overview, { install: true });
-    const stop = renderSetup(target, { overview, get: async route => route === "setup-cloud" ? cloudStatus(true, true) : result });
+    const requests = [];
+    const stop = renderSetup(target, { overview, get: async (route, params) => {
+        requests.push({ route, params });
+        return route === "setup-cloud" ? cloudStatus(true, true) : route === "setup-terminal" ? { opened: true } : result;
+    } });
     t.after(stop);
     await settle();
     const checkbox = title => stage(target, title).all().find(element => element.type === "checkbox");
@@ -106,11 +112,10 @@ test("live progress checks update read-only boxes and preserve form inputs and c
     assert.equal(checkbox("Enable session tracking").checked, false);
     const connect = card(target, "Connect this checkout to Entire");
     const input = connect.all().find(element => element.type === "text");
+    const run = runButton(connect);
+    assert.equal(run.disabled, true);
     input.value = "/gh/acme/widget";
     input.events.input();
-    const consent = connect.all().find(element => element.type === "checkbox");
-    consent.checked = true;
-    consent.events.change();
     result = progress({ ...overview, status: { enabled: true }, hosted: true },
         { install: true, sessions: true, agents: true, connect: true });
     await target.all().find(element => element.textContent === "Check progress").events.click();
@@ -118,7 +123,10 @@ test("live progress checks update read-only boxes and preserve form inputs and c
     assert.equal(checkbox("Connect Copilot CLI").checked, true);
     assert.equal(checkbox("Publish your branch").checked, false);
     assert.equal(input.value, "/gh/acme/widget");
-    assert.equal(consent.checked, true);
+    assert.equal(run.disabled, false);
+    await run.events.click();
+    assert.deepEqual(requests.find(request => request.route === "setup-terminal").params,
+        { action: "connect", repository: "/gh/acme/widget", backup: "" });
     result.checks.connect = { complete: null, detail: "Could not verify: offline" };
     await target.all().find(element => element.textContent === "Check progress").events.click();
     assert.equal(checkbox("Connect this local checkout to Entire").indeterminate, true);
@@ -210,7 +218,8 @@ test("cloud onboarding is numbered, defaults to a native repository and uses an 
         assert.equal(stage(target, title).all().find(element => element.className === "setup-number").textContent, number);
     }
     const trail = stage(target, "Create your first Trail with your agent");
-    assert.match(trail.textContent, /joined the Rebellion, commit and push\. Open the trail when ready/);
+    assert.match(trail.textContent, /joined the Rebellion, commit and push\./);
+    assert.match(trail.textContent, /native Entire canvas's open_trail action/);
     assert.equal(trail.all().some(element => element.textContent === "Run in terminal"), false);
     const copied = [];
     const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
@@ -218,7 +227,7 @@ test("cloud onboarding is numbered, defaults to a native repository and uses an 
     t.after(() => previousNavigator ? Object.defineProperty(globalThis, "navigator", previousNavigator) : delete globalThis.navigator);
     const copy = trail.all().find(element => element.className === "setup-copy");
     await copy.events.click();
-    assert.match(copied[0], /^Create a new trail and branch .* Open the trail when ready\.$/);
+    assert.match(copied[0], /^Create a new trail and branch .* Open trail \[number\]\.$/);
     assert.equal(copy.textContent, "Copied");
     await card(target, "Check Entire installation").all().find(element => element.className === "setup-copy").events.click();
     assert.equal(copied[1], "entire version");
@@ -258,6 +267,23 @@ test("sign-in is independent of origin; rechecking a ready repository collapses 
     remote = cloudStatus(false, true);
     await recheck.events.click();
     assert.equal(login.attributes["data-next"], "true", "a hosted repo is not evidence of an active login");
+});
+
+test("Step 5 offers Browse Trails as soon as the checkout is connected to Entire", async t => {
+    const { target, overview } = fixture(t);
+    let result = progress({ ...overview, status: { enabled: true } }, { install: true, sessions: true });
+    let opened = 0;
+    t.after(renderSetup(target, { overview, onDone: () => opened++,
+        get: async route => route === "setup-cloud" ? cloudStatus(true, false) : result }));
+    await settle();
+    const trail = stage(target, "Create your first Trail with your agent");
+    const browse = trail.all().find(element => element.tag === "button" && element.textContent === "Browse Trails");
+    assert.equal(browse.hidden, true);
+    result = progress({ ...overview, hosted: true, status: { enabled: true } }, { install: true, sessions: true, connect: true });
+    await target.all().find(element => element.textContent === "Check progress").events.click();
+    assert.equal(browse.hidden, false);
+    await browse.events.click();
+    assert.equal(opened, 1);
 });
 
 test("checkboxes automatically recheck at 10 seconds, pause while hidden and stop on disposal", async t => {
