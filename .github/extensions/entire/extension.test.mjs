@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { createServer } from "node:http";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -15,8 +15,8 @@ import { setupActions, setupCommand } from "./setup-actions.mjs";
 const sourceUrl = new URL("./extension.mjs", import.meta.url);
 const source = (await readFile(sourceUrl, "utf8")).replace(/^import [^\n]+;\r?\n/gm, "");
 
-async function fixture(t, { cwd = process.cwd(), entryUrl = sourceUrl, cliAvailable = true } = {}) {
-    const servers = [], terminals = [], viewers = new Map();
+async function fixture(t, { cwd = process.cwd(), entryUrl = sourceUrl, cliAvailable = true, beforeOpen = async () => {} } = {}) {
+    const servers = [], terminals = [], viewers = new Map(), openCanvases = new Map();
     let metadataDirectory = "/project/from-session";
     let registration;
     class CanvasError extends Error {
@@ -26,7 +26,10 @@ async function fixture(t, { cwd = process.cwd(), entryUrl = sourceUrl, cliAvaila
         send: async () => {},
         rpc: {
             metadata: { snapshot: async () => ({ workingDirectory: metadataDirectory }) },
-            canvas: { open: async input => { terminals.push(input); } },
+            canvas: {
+                open: async input => { await beforeOpen(input); terminals.push(input); openCanvases.set(input.instanceId, input); },
+                listOpen: async () => ({ openCanvases: [...openCanvases.values()] }),
+            },
         },
     };
     t.after(async () => {
@@ -35,7 +38,7 @@ async function fixture(t, { cwd = process.cwd(), entryUrl = sourceUrl, cliAvaila
     });
     const canvas = await runInNewContext(`(async () => { ${source.replaceAll("import.meta.url", JSON.stringify(entryUrl.href))}\nreturn canvas; })()`, {
         createServer: handler => { const server = createServer(handler); servers.push(server); return server; },
-        randomBytes, access, dirname, isAbsolute, join, resolve, fileURLToPath, URL, Buffer,
+        createHash, randomBytes, access, dirname, isAbsolute, join, resolve, fileURLToPath, URL, Buffer,
         readFile: url => readFile(new URL(relative(dirname(fileURLToPath(entryUrl)), fileURLToPath(url)), sourceUrl)),
         process: { cwd: () => cwd, platform: process.platform, once() {} },
         createCanvas: options => ({ ...options, declaration: {} }),
@@ -55,7 +58,7 @@ async function fixture(t, { cwd = process.cwd(), entryUrl = sourceUrl, cliAvaila
     const open = (instanceId, workingDirectory) => canvas.open({
         instanceId, ...(workingDirectory === undefined ? {} : { session: { workingDirectory } }),
     });
-    return { canvas, open, registration, servers, terminals, viewers, setDirectory: directory => { metadataDirectory = directory; } };
+    return { canvas, open, registration, servers, terminals, viewers, openCanvases, setDirectory: directory => { metadataDirectory = directory; } };
 }
 
 test("canvas icon resolves relative to the installed extension", async t => {
@@ -149,6 +152,114 @@ test("the installer opens without locating a missing CLI", async t => {
     });
     assert.equal(response.status, ["darwin", "linux"].includes(process.platform) ? 200 : 400);
     if (response.ok) assert.match(terminals[0].input.command, /^cd '\/project' && bash -o pipefail/);
+});
+
+test("tutorial actions reuse the open project terminal across panels without extra confirmation", async t => {
+    const { open, terminals, openCanvases } = await fixture(t);
+    const first = await open("first", "/project/one");
+    const second = await open("second", "/project/one");
+    const other = await open("other", "/project/two");
+    const post = (view, params) => fetch(`${view.url}setup-terminal?${new URLSearchParams(params)}`, {
+        method: "POST", headers: { "X-Entire-Canvas-Action": "setup-terminal" },
+    });
+    assert.equal((await (await fetch(`${first.url}setup-progress`)).json()).terminalOpen, false);
+    assert.equal((await post(first, { action: "version" })).status, 200);
+    assert.equal((await (await fetch(`${second.url}setup-progress`)).json()).terminalOpen, true);
+    assert.equal((await post(second, { action: "enable" })).status, 200);
+    assert.equal(terminals[0].instanceId, terminals[1].instanceId);
+    assert.equal(terminals[1].input.command, "cd '/project/one' && export PATH='/bin':\"$PATH\" && '/bin/entire' enable");
+    assert.equal((await post(other, { action: "version" })).status, 200);
+    assert.notEqual(terminals[0].instanceId, terminals[2].instanceId);
+    openCanvases.delete(terminals[0].instanceId);
+    assert.equal((await post(first, { action: "version" })).status, 200);
+    assert.equal(terminals[0].instanceId, terminals[3].instanceId);
+});
+
+test("the default tutorial terminal identity survives extension reloads", async t => {
+    const options = { method: "POST", headers: { "X-Entire-Canvas-Action": "setup-terminal" } };
+    const first = await fixture(t);
+    const firstView = await first.open("first", "/project/one");
+    assert.equal((await fetch(`${firstView.url}setup-terminal?action=version`, options)).status, 200);
+    const reloaded = await fixture(t);
+    const secondView = await reloaded.open("second", "/project/one");
+    assert.equal((await fetch(`${secondView.url}setup-terminal?action=enable`, options)).status, 200);
+    assert.equal(first.terminals[0].instanceId, reloaded.terminals[0].instanceId);
+});
+
+test("an explicitly new tutorial terminal becomes the current terminal for every project panel", async t => {
+    const { open, terminals, openCanvases } = await fixture(t);
+    const first = await open("first", "/project/one");
+    const second = await open("second", "/project/one");
+    const other = await open("other", "/project/two");
+    const post = (view, params = {}) => fetch(`${view.url}setup-terminal?${new URLSearchParams({ action: "version", ...params })}`, {
+        method: "POST", headers: { "X-Entire-Canvas-Action": "setup-terminal" },
+    });
+    assert.equal((await post(first)).status, 200);
+    assert.equal((await post(other)).status, 200);
+    assert.equal((await post(second, { newTerminal: "true" })).status, 200);
+    const currentId = terminals[2].instanceId;
+    assert.notEqual(currentId, terminals[0].instanceId);
+    assert.equal((await post(first)).status, 200);
+    assert.equal(terminals[3].instanceId, currentId);
+    assert.equal((await post(other, { newTerminal: "false" })).status, 200);
+    assert.equal(terminals[4].instanceId, terminals[1].instanceId);
+    openCanvases.delete(currentId);
+    assert.equal((await (await fetch(`${first.url}setup-progress`)).json()).terminalOpen, false);
+    const third = await open("third", "/project/one");
+    assert.equal((await post(third, { newTerminal: "false" })).status, 200);
+    assert.equal(terminals[5].instanceId, currentId);
+    assert.equal((await (await fetch(`${second.url}setup-progress`)).json()).terminalOpen, true);
+    assert.equal((await post(second, { newTerminal: "true" })).status, 200);
+    assert.notEqual(terminals[6].instanceId, currentId);
+    assert.equal((await post(third)).status, 200);
+    assert.equal(terminals[7].instanceId, terminals[6].instanceId);
+});
+
+test("overlapping tutorial actions cannot open or send two commands at once", async t => {
+    let release, started;
+    const entered = new Promise(resolve => { started = resolve; });
+    const wait = new Promise(resolve => { release = resolve; });
+    t.after(() => release());
+    const { open, terminals } = await fixture(t, { beforeOpen: async input => {
+        if (input.input.command.includes("'/project/one'")) { started(); await wait; }
+    } });
+    const first = await open("first", "/project/one");
+    const second = await open("second", "/project/one");
+    const other = await open("other", "/project/two");
+    const options = { method: "POST", headers: { "X-Entire-Canvas-Action": "setup-terminal" } };
+    const pending = fetch(`${first.url}setup-terminal?action=version&newTerminal=true`, options);
+    await entered;
+    for (const suffix of ["", "&newTerminal=true"]) {
+        const response = await fetch(`${second.url}setup-terminal?action=enable${suffix}`, options);
+        assert.equal(response.status, 400);
+        assert.match((await response.json()).error, /Another tutorial command/);
+    }
+    assert.equal((await fetch(`${other.url}setup-terminal?action=version`, options)).status, 200);
+    release();
+    assert.equal((await pending).status, 200);
+    assert.equal(terminals.length, 2);
+    assert.equal((await fetch(`${second.url}setup-terminal?action=enable`, options)).status, 200);
+    assert.equal(terminals[2].instanceId, terminals[1].instanceId);
+});
+
+test("failed terminal launches report errors, retain the current terminal and release the project lock", async t => {
+    let fail = false;
+    const { open, terminals } = await fixture(t, { beforeOpen: async () => {
+        if (fail) throw new Error("Terminal could not open.");
+    } });
+    const view = await open("first", "/project/one");
+    const post = params => fetch(`${view.url}setup-terminal?${new URLSearchParams({ action: "version", ...params })}`, {
+        method: "POST", headers: { "X-Entire-Canvas-Action": "setup-terminal" },
+    });
+    assert.equal((await post({})).status, 200);
+    fail = true;
+    const response = await post({ newTerminal: "true" });
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, "Terminal could not open.");
+    fail = false;
+    assert.equal((await post({})).status, 200);
+    assert.equal(terminals.length, 2);
+    assert.equal(terminals[1].instanceId, terminals[0].instanceId);
 });
 
 test("canvas uses session metadata when context is absent and never guesses a project", async t => {

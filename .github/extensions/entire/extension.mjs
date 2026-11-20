@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { access, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,8 @@ import { setupActions, setupCommand } from "./setup-actions.mjs";
 
 const servers = new Map();
 const brainViewers = new Map();
+const setupTerminalIds = new Map();
+const setupTerminalsInFlight = new Set();
 const killViewers = () => { for (const viewer of brainViewers.values()) viewer.kill(); };
 process.once("exit", killViewers);
 process.once("SIGTERM", () => { killViewers(); process.exit(0); });
@@ -76,6 +78,12 @@ const assets = new Map(await Promise.all([
 
 async function startServer(repoPath, send) {
     const explorer = createExplorer(repoPath);
+    const defaultSetupTerminalId = `entire-setup-${createHash("sha256").update(repoPath).digest("hex").slice(0, 24)}`;
+    const currentSetupTerminalId = () => setupTerminalIds.get(repoPath) ?? defaultSetupTerminalId;
+    async function setupTerminalOpen() {
+        const { openCanvases } = await session.rpc.canvas.listOpen();
+        return openCanvases.some(canvas => canvas.instanceId === currentSetupTerminalId() && canvas.canvasId === "terminal");
+    }
     let brainViewer = brainViewers.get(repoPath);
     if (!brainViewer) {
         brainViewer = createBrainViewer(repoPath, locateEntire);
@@ -101,7 +109,7 @@ async function startServer(repoPath, send) {
             }
             try {
                 const params = Object.fromEntries(url.searchParams);
-                if (Object.keys(params).some(key => !["action", "repository", "backup", "title", "confirmed"].includes(key))) {
+                if (Object.keys(params).some(key => !["action", "repository", "backup", "title", "confirmed", "newTerminal"].includes(key))) {
                     throw new Error("Unsupported setup parameter.");
                 }
                 const action = params.action ?? "terminal";
@@ -113,14 +121,24 @@ async function startServer(repoPath, send) {
                 const cli = definition.cli === false ? undefined : await locateEntire();
                 const command = setupCommand(action, params, { platform: process.platform, cli });
                 const environment = cli && isAbsolute(cli) ? `export PATH=${shellQuote(dirname(cli))}:"$PATH" && ` : "";
-                await session.rpc.canvas.open({
-                    canvasId: "terminal", instanceId: `entire-setup-${randomBytes(6).toString("hex")}`,
-                    input: {
-                        title: definition.title,
-                        command: `cd ${shellQuote(repoPath)}${command ? ` && ${environment}${command}` : ""}`,
-                    },
-                });
-                res.end(JSON.stringify({ opened: true, action }));
+                if (setupTerminalsInFlight.has(repoPath)) throw new Error("Another tutorial command is opening. Wait for it before continuing.");
+                setupTerminalsInFlight.add(repoPath);
+                try {
+                    const setupTerminalId = params.newTerminal === "true"
+                        ? `${defaultSetupTerminalId}-${randomBytes(6).toString("hex")}`
+                        : currentSetupTerminalId();
+                    await session.rpc.canvas.open({
+                        canvasId: "terminal", instanceId: setupTerminalId,
+                        input: {
+                            title: "Entire setup",
+                            command: `cd ${shellQuote(repoPath)}${command ? ` && ${environment}${command}` : ""}`,
+                        },
+                    });
+                    setupTerminalIds.set(repoPath, setupTerminalId);
+                    res.end(JSON.stringify({ opened: true, action }));
+                } finally {
+                    setupTerminalsInFlight.delete(repoPath);
+                }
             } catch (error) {
                 res.writeHead(400).end(JSON.stringify({ error: error.message }));
             }
@@ -220,6 +238,7 @@ async function startServer(repoPath, send) {
         }
         try {
             const result = await explorer.read(route, Object.fromEntries(url.searchParams));
+            if (route === "setup-progress") result.terminalOpen = await setupTerminalOpen();
             res.setHeader("Content-Type", "application/json; charset=utf-8");
             res.end(JSON.stringify(result));
         } catch (error) {

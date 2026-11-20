@@ -281,6 +281,46 @@ test("setup progress verifies local and hosted results without loading checkpoin
     assert.equal(calls.some(call => call.includes("checkpoint") || call.includes("push") || call.includes("create")), false);
 });
 
+test("cloud checks independently verify sign-in and native or mirrored repository readiness in the current checkout", async () => {
+    let signedIn = true;
+    let repo = { repo: "/gh/acme/widget", status: "ready", placements: [{ status: "ready" }] };
+    const calls = [];
+    const explorer = createExplorer("/checkout", async (command, args, cwd) => {
+        assert.equal(cwd, "/checkout");
+        calls.push(args.join(" "));
+        if (args[0] === "auth") return JSON.stringify({ logged_in: signedIn, user: "private-user" });
+        if (repo instanceof Error) throw repo;
+        return JSON.stringify(repo);
+    }, "entire");
+    const first = await explorer.read("setup-cloud");
+    assert.deepEqual(calls.sort(), ["auth status --json", "repo view --json"]);
+    assert.equal(first.login.complete, true);
+    assert.ok(!JSON.stringify(first).includes("private-user"));
+    assert.equal(first.hosting.complete, true);
+    assert.match(first.hosting.detail, /GitHub mirror/);
+    signedIn = false;
+    repo = { repo: "/et/acme/widget", placements: [{ status: "ready" }] };
+    const native = await explorer.read("setup-cloud");
+    assert.equal(native.login.complete, false);
+    assert.equal(native.hosting.complete, true);
+    assert.match(native.hosting.detail, /Entire-native repository/);
+    repo.status = "provisioning";
+    assert.equal((await explorer.read("setup-cloud")).hosting.complete, false);
+    signedIn = true;
+    for (const [message, expected, detail] of [
+        ['no repo matching "acme/widget" visible from your login', false, /visible to this login/],
+        ["not in a git repository; pass /gh/<owner>/<repo> explicitly", false, /not a Git repository/],
+        ['remote "origin" not found; pass /et/<project>/<repo> explicitly', false, /no origin/],
+        ["Connection timed out", null, /Connection timed out/],
+    ]) {
+        repo = new Error(message);
+        const { login, hosting } = await explorer.read("setup-cloud");
+        assert.equal(login.complete, true);
+        assert.equal(hosting.complete, expected);
+        assert.match(hosting.detail, detail);
+    }
+});
+
 test("missing CLI and non-Git projects expose onboarding without hiding other failures", async () => {
     let statusError = Object.assign(new Error("Entire CLI not found."), { code: "ENTIRE_NOT_FOUND" });
     const explorer = createExplorer("/session/folder", async command => {

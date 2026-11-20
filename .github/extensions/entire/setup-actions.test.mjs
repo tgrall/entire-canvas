@@ -15,4 +15,5 @@ test("setup commands preserve existing remotes and reject malformed repository r
     assert.throws(() => setupCommand("trail", { title: 10 }), /Trail title/);
     assert.throws(() => setupCommand("install-homebrew", {}, { platform: "linux" }), /macOS/);
     assert.throws(() => setupCommand("install-script", {}, { platform: "win32" }), /operating system/);
+    assert.equal(setupCommand("create-project"), "entire project create");
 });

@@ -20,6 +20,7 @@ export const setupActions = {
         confirmation: "Host a copy of the GitHub repository you select on Entire. Review access and region in the wizard.",
     },
     "create-repository": { title: "Create an Entire repository" },
+    "create-project": { title: "Create an Entire project" },
     connect: {
         title: "Connect this checkout to Entire",
         confirmation: "Change this checkout's origin to Entire, preserving the existing origin under the backup name when supplied.",
@@ -60,6 +61,7 @@ export function setupCommand(action, params = {}, { platform, cli = "entire" } =
         case "login": return `${entire} login`;
         case "mirror": return `${entire} repo mirror add`;
         case "create-repository": return `${entire} repo create`;
+        case "create-project": return `${entire} project create`;
         case "connect": {
             if (typeof params.repository !== "string" ||
                 !/^\/(?:gh|et)\/[A-Za-z0-9_][A-Za-z0-9_.-]*\/[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(params.repository) ||

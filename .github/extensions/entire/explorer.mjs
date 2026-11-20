@@ -140,6 +140,45 @@ export function createExplorer(repoPath, execute = run, cliPath) {
         if (!Array.isArray(checkpoints)) throw new Error("Entire returned an unrecognized checkpoint list.");
         return { ...state, checkpoints };
     }
+    async function setupCloud() {
+        async function loginStatus() {
+            try {
+                const auth = await json(["auth", "status", "--json"]);
+                if (typeof auth?.logged_in !== "boolean") throw new Error("Unrecognized authentication status.");
+                return { complete: auth.logged_in, detail: auth.logged_in ? "Signed in to Entire." : "Use entire login to sign in or create an account." };
+            } catch (error) {
+                return { complete: null, detail: `Could not verify sign-in: ${error.message}` };
+            }
+        }
+        async function repositoryStatus() {
+            try {
+                const data = await json(["repo", "view", "--json"]);
+                const match = typeof data?.repo === "string" && /^\/(gh|et)\/[^/\s]+\/[^/\s]+$/.exec(data.repo);
+                if (!match) throw new Error("Unrecognized repository identity.");
+                const kind = match[1] === "gh" ? "GitHub mirror" : "Entire-native repository";
+                const statuses = typeof data.status === "string" && data.status ? [data.status]
+                    : data.placements?.map(placement => placement.status);
+                if (!statuses?.length || !statuses.every(status => typeof status === "string" && status)) {
+                    throw new Error(`Readiness was not reported for ${data.repo}.`);
+                }
+                return { complete: statuses.every(status => status === "ready"),
+                    detail: `${kind} ${data.repo}: ${[...new Set(statuses)].join(", ")}.` };
+            } catch (error) {
+                if (/not in a git repository|not a git repository/i.test(error.message)) {
+                    return { complete: false, detail: "This folder is not a Git repository. Open a Git checkout, then recheck." };
+                }
+                if (/remote ["']origin["'] not found/i.test(error.message)) {
+                    return { complete: false, detail: "This checkout has no origin. Set its origin, then recheck." };
+                }
+                if (/no repo matching .+ visible from your login/i.test(error.message)) {
+                    return { complete: false, detail: "No matching repository is visible to this login. Check the account, or create or mirror the repository." };
+                }
+                return { complete: null, detail: `Could not verify the repository: ${error.message}` };
+            }
+        }
+        const [login, hosting] = await Promise.all([loginStatus(), repositoryStatus()]);
+        return { login, hosting };
+    }
     async function setupProgress() {
         const state = await projectState();
         const check = (complete, detail) => ({ complete, detail });
@@ -195,6 +234,7 @@ export function createExplorer(repoPath, execute = run, cliPath) {
         return { overview: state, checks };
     }
     async function read(route, params = {}) {
+        if (route === "setup-cloud") return setupCloud();
         if (route === "setup-progress") return setupProgress();
         if (route === "search") {
             const result = await json(searchArgs(params), 90000);

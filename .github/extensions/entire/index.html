@@ -163,7 +163,11 @@ async function get(path, params, options) {
     for (const [key, value] of Object.entries(params || {})) url.searchParams.set(key, value);
     const response = await fetch(url, options);
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+    if (!response.ok) {
+        const error = new Error(data.error || `Request failed (${response.status})`);
+        if (data.terminalOpen === true) error.terminalOpen = true;
+        throw error;
+    }
     return data;
 }
 function fixFinding(id, description) {

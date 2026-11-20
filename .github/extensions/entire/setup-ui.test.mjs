@@ -33,9 +33,13 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 
 const card = (target, title) => target.all().find(element => element.className === "setup-action" && element.children[0].textContent === title);
 const runButton = target => target.all().find(element => element.tag === "button" && element.textContent === "Run in terminal");
-const stage = (target, title) => target.all().find(element => element.className === "setup-step" && element.textContent.includes(title));
+const stage = (target, title) => target.all().find(element => element.className === "setup-step"
+    && element.children[0].children[0].all().some(child => child.tag === "strong"
+        && (child.textContent === title || child.textContent === `${title} (optional)`)));
 const progress = (overview, values = {}) => ({ overview, checks: Object.fromEntries(
     ["install", "sessions", "agents", "connect", "publish", "trail", "brain"].map(id => [id, { complete: values[id] ?? false, detail: `${id} checked` }])) });
+const cloudStatus = (loggedIn, found) => ({ login: { complete: loggedIn, detail: "Sign-in checked." },
+    hosting: { complete: found, detail: "Repository checked." } });
 
 test("disabled projects get an ordered runnable checklist, without running setup automatically", async t => {
     const { target, overview } = fixture(t);
@@ -45,7 +49,7 @@ test("disabled projects get an ordered runnable checklist, without running setup
         return args[0] === "setup-progress" ? progress(overview, { install: true }) : { opened: true };
     } }));
     await settle();
-    assert.deepEqual(requests.map(args => args[0]), ["setup-progress"]);
+    assert.deepEqual(requests.map(args => args[0]), ["setup-progress", "setup-cloud"]);
     assert.match(target.textContent, /\/session\/project/);
     assert.match(target.textContent, /not set up/);
     const commands = target.all().filter(element => element.tag === "pre").map(element => element.textContent).join("\n");
@@ -88,13 +92,13 @@ test("missing CLI and scoped setup guides keep installation and terminal failure
     stop();
     t.after(renderSetup(target, { overview, get, section: "publish" }));
     assert.match(target.textContent, /Publish your branch/);
-    assert.equal(target.textContent.includes("entire brain setup"), false);
+    assert.equal(target.textContent.includes("entire brain setup"), true);
 });
 
 test("live progress checks update read-only boxes and preserve form inputs and consent", async t => {
     const { target, overview } = fixture(t);
     let result = progress(overview, { install: true });
-    const stop = renderSetup(target, { overview, get: async () => result });
+    const stop = renderSetup(target, { overview, get: async route => route === "setup-cloud" ? cloudStatus(true, true) : result });
     t.after(stop);
     await settle();
     const checkbox = title => stage(target, title).all().find(element => element.type === "checkbox");
@@ -117,15 +121,151 @@ test("live progress checks update read-only boxes and preserve form inputs and c
     assert.equal(consent.checked, true);
     result.checks.connect = { complete: null, detail: "Could not verify: offline" };
     await target.all().find(element => element.textContent === "Check progress").events.click();
-    assert.equal(checkbox("Connect this repository to Entire").indeterminate, true);
+    assert.equal(checkbox("Connect this local checkout to Entire").indeterminate, true);
     assert.match(target.textContent, /Could not verify: offline/);
+});
+
+test("all actions reuse the terminal by default and new-terminal creation is explicit and one-shot", async t => {
+    const { target, overview } = fixture(t);
+    const requests = [];
+    const stop = renderSetup(target, { overview, get: async (route, params) => {
+        requests.push({ route, params });
+        if (route === "setup-progress") return { ...progress(overview, { install: true }), terminalOpen: true };
+        return { opened: true };
+    } });
+    t.after(stop);
+    await settle();
+    const version = runButton(card(target, "Check Entire installation"));
+    await version.events.click();
+    assert.equal(version.disabled, false);
+    const label = card(target, "Check Entire installation").all().find(element => element.tag === "label"
+        && element.textContent === "Open in a new terminal");
+    const confirmation = label.all().find(element => element.type === "checkbox");
+    assert.equal(confirmation.checked, false);
+    confirmation.checked = true;
+    assert.equal(version.disabled, false);
+    await version.events.click();
+    assert.deepEqual(requests.filter(request => request.route === "setup-terminal").map(request => request.params),
+        [{ action: "version" }, { action: "version", newTerminal: "true" }]);
+    assert.equal(confirmation.checked, false);
+    assert.equal(version.disabled, false);
+    await version.events.click();
+    assert.deepEqual(requests.filter(request => request.route === "setup-terminal").at(-1).params, { action: "version" });
+    assert.equal(target.textContent.includes("previous command has finished"), false);
+});
+
+test("the setup guide offers step-by-step or a copyable Entire enablement prompt before the checklist", async t => {
+    const { target, overview } = fixture(t);
+    const stop = renderSetup(target, { overview, get: async () => progress(overview) });
+    t.after(stop);
+    await settle();
+    const view = target.children[0];
+    const choiceIndex = view.children.findIndex(element => element.className === "setup-prompt-choice");
+    const stepsIndex = view.children.findIndex(element => element.tag === "ol" && element.className === "setup-steps");
+    assert.ok(choiceIndex >= 0 && choiceIndex < stepsIndex);
+    const choice = view.children[choiceIndex];
+    assert.match(choice.textContent, /Option 1: Follow the step-by-step instructions in this guide\./);
+    assert.match(choice.textContent, /Option 2: Copy the Entire enablement prompt and give it to your agent\./);
+    const copied = [];
+    const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { writeText: async text => copied.push(text) } } });
+    t.after(() => previousNavigator ? Object.defineProperty(globalThis, "navigator", previousNavigator) : delete globalThis.navigator);
+    const button = choice.all().find(element => element.className === "setup-copy");
+    assert.equal(button.textContent, "Copy Entire enablement prompt");
+    await button.events.click();
+    assert.equal(button.textContent, "Copied");
+    assert.match(copied[0], /Check whether the Entire CLI is installed/);
+    assert.match(copied[0], /connect Copilot CLI/);
+    assert.match(copied[0], /Sign in with entire login/);
+    assert.match(copied[0], /Ask me which Entire project and repository to use/);
+    assert.match(copied[0], /preserve any existing origin/);
+    assert.match(copied[0], /set up Brain for this repository/);
+});
+
+test("cloud onboarding is numbered, defaults to a native repository and uses an agent prompt for the first Trail", async t => {
+    const { target, overview } = fixture(t);
+    const stop = renderSetup(target, { overview, get: async () => progress(overview) });
+    t.after(stop);
+    await settle();
+    const cloud = stage(target, "Use the Entire cloud platform");
+    assert.equal(cloud.all().find(element => element.className === "setup-number").textContent, "4");
+    const substeps = cloud.all().find(element => element.className === "setup-steps setup-substeps");
+    assert.deepEqual(substeps.children.map(item => item.all().find(element => element.className === "setup-number").textContent),
+        ["4.1", "4.2", "4.3", "4.4"]);
+    assert.match(stage(cloud, "Sign in or create an account").textContent, /entire login/);
+    assert.match(cloud.textContent, /project contains one or many repositories/);
+    assert.match(cloud.textContent, /entire project create/);
+    const choice = cloud.all().find(element => element.tag === "select");
+    assert.equal(choice.value, "create");
+    const mirror = card(cloud, "Mirror a GitHub repository");
+    const mirrorContainer = cloud.all().find(element => element.children.includes(mirror));
+    const nativeContainer = cloud.all().find(element => element.children.includes(card(cloud, "Create an Entire repository")));
+    assert.equal(mirrorContainer.hidden, true);
+    choice.value = "mirror";
+    choice.events.change();
+    assert.equal(mirrorContainer.hidden, false);
+    assert.equal(nativeContainer.hidden, true);
+    for (const [title, number] of [["Connect this local checkout to Entire", "4.3"], ["Publish your branch", "4.4"],
+        ["Create your first Trail with your agent", "5"], ["Add repository memory with Brain", "6"]]) {
+        assert.equal(stage(target, title).all().find(element => element.className === "setup-number").textContent, number);
+    }
+    const trail = stage(target, "Create your first Trail with your agent");
+    assert.match(trail.textContent, /joined the Rebellion, commit and push\. Open the trail when ready/);
+    assert.equal(trail.all().some(element => element.textContent === "Run in terminal"), false);
+    const copied = [];
+    const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { writeText: async text => copied.push(text) } } });
+    t.after(() => previousNavigator ? Object.defineProperty(globalThis, "navigator", previousNavigator) : delete globalThis.navigator);
+    const copy = trail.all().find(element => element.className === "setup-copy");
+    await copy.events.click();
+    assert.match(copied[0], /^Create a new trail and branch .* Open the trail when ready\.$/);
+    assert.equal(copy.textContent, "Copied");
+    await card(target, "Check Entire installation").all().find(element => element.className === "setup-copy").events.click();
+    assert.equal(copied[1], "entire version");
+});
+
+test("sign-in is independent of origin; rechecking a ready repository collapses cloud setup without claiming a push", async t => {
+    const { target, overview } = fixture(t);
+    let result = progress(overview, { install: true });
+    let remote = cloudStatus(true, false);
+    t.after(renderSetup(target, { overview, get: async route => route === "setup-cloud" ? remote : result }));
+    await settle();
+    const sessions = stage(target, "Enable session tracking");
+    assert.equal(sessions.children[0].open, true);
+    const cloud = stage(target, "Use the Entire cloud platform");
+    const login = stage(cloud, "Sign in or create an account");
+    assert.equal(login.attributes["data-state"], "complete");
+    assert.equal(login.children[0].open, false);
+    const substeps = cloud.all().find(element => element.className === "setup-steps setup-substeps");
+    cloud.children[0].open = true;
+    for (const item of substeps.children) item.children[0].open = true;
+    result = progress({ ...overview, hosted: true, status: { enabled: true } },
+        { install: true, sessions: true, agents: true, connect: true });
+    const refresh = target.all().find(element => element.tag === "button" && element.textContent === "Check progress");
+    await refresh.events.click();
+    assert.equal(cloud.attributes["data-state"], "missing", "origin alone cannot verify the remote repository");
+    remote = cloudStatus(true, true);
+    const recheck = cloud.all().find(element => element.textContent === "Recheck cloud status");
+    await recheck.events.click();
+    assert.equal(sessions.children[0].open, false);
+    assert.equal(cloud.children[0].open, false);
+    assert.ok(substeps.children.every(item => item.children[0].open === false));
+    assert.equal(stage(target, "Publish your branch").all().find(element => element.type === "checkbox").checked, false);
+    assert.equal(stage(target, "Create your first Trail with your agent").attributes["data-next"], "true");
+    cloud.children[0].open = true;
+    await refresh.events.click();
+    assert.equal(cloud.children[0].open, true, "users can reopen completed sections without polling closing them");
+    remote = cloudStatus(false, true);
+    await recheck.events.click();
+    assert.equal(login.attributes["data-next"], "true", "a hosted repo is not evidence of an active login");
 });
 
 test("checkboxes automatically recheck at 10 seconds, pause while hidden and stop on disposal", async t => {
     const { target, overview } = fixture(t);
     t.mock.timers.enable({ apis: ["setTimeout"] });
-    let checks = 0;
-    const stop = renderSetup(target, { overview, get: async () => {
+    let checks = 0, cloudChecks = 0;
+    const stop = renderSetup(target, { overview, get: async route => {
+        if (route === "setup-cloud") { cloudChecks++; return cloudStatus(false, false); }
         checks++;
         return progress(overview, { install: true, sessions: checks > 1 });
     } });
@@ -147,6 +287,7 @@ test("checkboxes automatically recheck at 10 seconds, pause while hidden and sto
     t.mock.timers.tick(10000);
     await settle();
     assert.equal(checks, 3);
+    assert.equal(cloudChecks, 1);
     stop();
     t.mock.timers.tick(10000);
     await settle();

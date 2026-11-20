@@ -1,5 +1,15 @@
 import { setupActions, setupCommand } from "./setup-actions.mjs";
 
+const enablementPrompt = `Follow every step in the Entire setup guide open in this canvas, using it as the source of truth. Work only in this project, verify the current state before acting, and explain each result.
+
+1. Check whether the Entire CLI is installed. If it is missing, identify the appropriate install option from the guide, explain it, and ask before installing. Verify the installation afterward.
+2. Enable Entire session recording with the interactive setup. Explain the changes and ask before proceeding. Then connect Copilot CLI by checking the configured agents and adding copilot-cli if it is missing. Do not claim the current session was recorded; verify using the guide's checks.
+3. Sign in with entire login. Let me complete any browser or device authentication; never ask me to share credentials.
+4. Ask me which Entire project and repository to use, and whether I want to create an Entire repository or mirror a GitHub repository. Explain that a project can contain multiple repositories. Do not create the project or repository until I confirm. Then connect this checkout to the selected repository. Show the current Git remotes first; preserve any existing origin under a backup name rather than overwriting or deleting it. Review repository visibility and explain that publishing uploads source code and may include recorded session logs. Ask before changing remotes or pushing, then publish the intended branch and verify it.
+5. Install and set up Brain for this repository, then verify its status and connection using the guide. Ask before installing the Brain plugin or running setup. Use the guide's default local setup without backfill or a background watcher; do not enable either unless I ask.
+
+Use the guide's supported commands and checks rather than guessing. Stop and ask me whenever a choice or confirmation is needed. Never report a step complete unless its result has been verified.`;
+
 const node = (tag, text, cls) => {
     const element = document.createElement(tag);
     if (text != null) element.textContent = text;
@@ -7,14 +17,61 @@ const node = (tag, text, cls) => {
     return element;
 };
 
+async function writeClipboard(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        return;
+    } catch {}
+    // Clipboard API can be blocked in embedded canvases; fall back to a hidden textarea.
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.append(area);
+    area.select();
+    const copied = document.execCommand?.("copy");
+    area.remove();
+    if (!copied) throw new Error("Copy failed");
+}
+
+function copyButton(getText, label, buttonText = "Copy") {
+    const button = node("button", buttonText, "setup-copy");
+    button.type = "button";
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    let reset;
+    button.addEventListener("click", async () => {
+        if (button.disabled) return;
+        clearTimeout(reset);
+        try {
+            await writeClipboard(getText());
+            button.textContent = "Copied";
+        } catch {
+            button.textContent = "Failed";
+        }
+        reset = setTimeout(() => { button.textContent = buttonText; }, 1500);
+    });
+    return button;
+}
+
+function copyBlock(text, label = "Copy") {
+    const wrapper = node("div", null, "setup-copy-block");
+    const pre = node("pre", text, "setup-commands");
+    const button = copyButton(() => pre.textContent, label);
+    wrapper.append(pre, button);
+    return { wrapper, pre, button };
+}
+
 export function renderSetup(target, { overview, get, section = "all", error, onOverview, onDone }) {
     const pageDocument = document;
-    let disposed = false, checking = false, timer, nextStep;
+    let disposed = false, checking = false, timer, nextStep, launching = false;
     let state = overview;
+    let localChecks = {}, cloudChecks = {}, cloudRefresh;
     const stages = new Map(), actions = [];
     const view = node("section", null, "setup-view");
     view.append(node("h2", section === "brain" ? "Add a Brain to this project" : "Your path to a first Trail"),
-        node("p", "Follow the connected steps below. Run a step in the terminal, then come back: the checkboxes update from real project checks."),
+        node("p", "Follow the connected steps below. Every command reuses the same project terminal by default. Finish the previous command before running the next; select Open in a new terminal only when you need a separate shell."),
         node("p", state.repoPath, "setup-project"));
     const issue = node("p", error || state.status.error, "notice");
     issue.hidden = !(error || state.status.error);
@@ -31,15 +88,31 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
     const toolbar = node("div", null, "setup-toolbar");
     toolbar.append(refresh, done);
     view.append(progress, toolbar);
+    if (section !== "brain") {
+        const choice = node("section", null, "setup-prompt-choice");
+        choice.append(node("h3", "Choose how to get started"),
+            node("p", "Option 1: Follow the step-by-step instructions in this guide."));
+        const separator = node("p", "or", "setup-or");
+        separator.setAttribute("aria-hidden", "true");
+        choice.append(separator,
+            node("p", "Option 2: Copy the Entire enablement prompt and give it to your agent."));
+        const promptPreview = node("details", null, "setup-prompt-preview");
+        promptPreview.append(node("summary", "Preview the prompt"), node("pre", enablementPrompt, "setup-commands"));
+        const promptRow = node("div", null, "setup-prompt-actions");
+        promptRow.append(copyButton(() => enablementPrompt, "Copy Entire enablement prompt", "Copy Entire enablement prompt"),
+            promptPreview);
+        choice.append(promptRow);
+        view.append(choice);
+    }
     const list = node("ol", null, "setup-steps");
     view.append(list);
 
-    function stage(id, title, description, optional = false) {
+    function stage(id, title, description, optional = false, { number, parent, group = false } = {}) {
         const item = node("li", null, "setup-step");
         const details = node("details");
         const heading = node("summary");
-        const number = node("span", optional ? "+" : String(stages.size + 1), "setup-number");
-        number.setAttribute("aria-hidden", "true");
+        const marker = node("span", number || (optional ? "+" : String(stages.size + 1)), "setup-number");
+        marker.setAttribute("aria-hidden", "true");
         const text = node("span", null, "setup-heading");
         const status = node("span", "Not checked yet", "setup-state");
         text.append(node("strong", optional ? `${title} (optional)` : title), status);
@@ -47,13 +120,13 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
         checkbox.type = "checkbox";
         checkbox.disabled = true;
         checkbox.setAttribute("aria-label", `${title}: verified completion`);
-        heading.append(number, text, checkbox);
+        heading.append(marker, text, checkbox);
         const body = node("div", null, "setup-step-body");
         body.append(node("p", description));
         details.append(heading, body);
         item.append(details);
-        list.append(item);
-        stages.set(id, { id, title, item, details, status, checkbox, optional, complete: null });
+        (parent || list).append(item);
+        stages.set(id, { id, title, item, details, status, checkbox, optional, parent, group, complete: null });
         return body;
     }
 
@@ -74,9 +147,9 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
             card.append(label);
             return { ...field, input };
         });
-        const command = node("pre", null, "setup-commands");
-        card.append(command);
-        let consent, launching = false;
+        const { wrapper: commandBlock, pre: command, button: copy } = copyBlock("", `${definition.title}: copy command`);
+        card.append(commandBlock);
+        let consent;
         if (definition.confirmation) {
             const label = node("label", null, "setup-consent");
             consent = node("input");
@@ -84,6 +157,12 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
             label.append(consent, node("span", definition.confirmation));
             card.append(label);
         }
+        const newLabel = node("label", null, "setup-consent");
+        const newTerminal = node("input");
+        newTerminal.type = "checkbox";
+        newTerminal.checked = false;
+        newLabel.append(newTerminal, node("span", "Open in a new terminal"));
+        card.append(newLabel);
         const run = node("button", "Run in terminal");
         run.type = "button";
         run.setAttribute("aria-label", `${definition.title}: run in terminal`);
@@ -94,6 +173,7 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
             let valid = !inputs.some(field => field.required && !field.input.value.trim());
             try { command.textContent = setupCommand(id, values(), { platform: state.platform }); }
             catch (error) { command.textContent = error.message; valid = false; }
+            copy.disabled = !valid;
             run.disabled = launching || !valid || !ready() || Boolean(consent && !consent.checked);
         }
         for (const { input } of inputs) input.addEventListener("input", update);
@@ -101,19 +181,24 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
         run.addEventListener("click", async () => {
             if (run.disabled) return;
             launching = true;
-            run.disabled = true;
+            for (const update of actions) update();
             feedback.className = "setup-action-feedback";
-            feedback.textContent = "Opening terminal...";
+            feedback.textContent = "Opening tutorial terminal...";
             try {
-                await get("setup-terminal", { action: id, ...values(), ...(consent ? { confirmed: "true" } : {}) },
+                await get("setup-terminal", { action: id, ...values(), ...(consent ? { confirmed: "true" } : {}),
+                    ...(newTerminal.checked ? { newTerminal: "true" } : {}) },
                     { method: "POST", headers: { "X-Entire-Canvas-Action": "setup-terminal" } });
                 if (disposed) return;
-                feedback.textContent = "Terminal opened. Finish there; only verified results check off the step.";
+                newTerminal.checked = false;
+                feedback.textContent = "Command sent to the tutorial terminal. Finish there; only verified results check off the step.";
                 if (consent) consent.checked = false;
                 await checkProgress();
             } catch (error) {
-                if (!disposed) { feedback.className = "error"; feedback.textContent = error.message; }
-            } finally { launching = false; if (!disposed) update(); }
+                if (!disposed) {
+                    feedback.className = "error";
+                    feedback.textContent = error.message;
+                }
+            } finally { launching = false; if (!disposed) for (const update of actions) update(); }
         });
         actions.push(update);
         update();
@@ -146,55 +231,112 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
         action(agents, "agents", { ready: enabled });
         action(agents, "session", { ready: enabled,
             description: "Check the reported worktree: this command may fall back to a session from another worktree." });
-        const connect = stage("connect", "Connect this repository to Entire", "Sign in, choose a GitHub mirror or a new Entire repository, then connect its reference to origin. Existing remotes are never overwritten.");
-        action(connect, "login", { ready: enabled });
-        const choices = node("details");
-        choices.append(node("summary", "Choose where to host the repository"));
-        action(choices, "mirror", { ready: enabled });
-        action(choices, "create-repository", { ready: enabled, description: "The interactive wizard lets you review the repository name and visibility." });
-        connect.append(choices);
+        const cloud = stage("cloud", "Use the Entire cloud platform", "New sessions are recorded locally once tracking and hooks are enabled. Sign-in and repository status are checked once when this guide opens. Recheck after signing in or changing the repository.", false, { number: "4", group: true });
+        cloudRefresh = node("button", "Recheck cloud status", "setup-cloud-refresh");
+        cloudRefresh.type = "button";
+        cloudRefresh.addEventListener("click", checkCloud);
+        cloud.append(cloudRefresh);
+        const nested = node("ol", null, "setup-steps setup-substeps");
+        cloud.append(nested);
+        const login = stage("login", "Sign in or create an account", "Run entire login and finish in your browser. You can sign in to an existing account or create one during login.", false, { number: "4.1", parent: nested });
+        action(login, "login", { ready: installed });
+        const hosting = stage("hosting", "Choose how to host your repository", "Create an Entire repository or mirror a GitHub repository.", false, { number: "4.2", parent: nested });
+        const choices = node("section", null, "setup-hosting");
+        const select = node("select");
+        select.setAttribute("aria-label", "Repository hosting option");
+        for (const [value, text] of [["create", "Create an Entire Repository"], ["mirror", "Mirror GitHub Repository"]]) {
+            const option = node("option", text);
+            option.value = value;
+            select.append(option);
+        }
+        select.value = "create";
+        const native = node("section");
+        native.append(node("p", "A project contains one or many repositories. Create a new project first, then choose that project in the repository wizard. You can also use an existing project."));
+        action(native, "create-project", { ready: enabled, description: "Choose the owner, project name and processing region in the interactive wizard." });
+        action(native, "create-repository", { ready: enabled, description: "Select the project you just created, then review the repository name and visibility." });
+        const mirror = node("section");
+        action(mirror, "mirror", { ready: enabled });
+        mirror.hidden = true;
+        select.addEventListener("change", () => {
+            native.hidden = select.value !== "create";
+            mirror.hidden = select.value !== "mirror";
+        });
+        choices.append(select, native, mirror);
+        hosting.append(choices);
+        const connect = stage("connect", "Connect this local checkout to Entire", "Use the repository reference from the previous step. Existing remotes are never overwritten.", false, { number: "4.3", parent: nested });
         action(connect, "connect", { ready: enabled, fields: [
             { name: "repository", label: "Entire repository reference", placeholder: "/gh/OWNER/REPO or /et/PROJECT/REPO", required: true },
             { name: "backup", label: "Preserve existing origin as (leave empty if none)", value: state.hasOrigin && !state.hosted ? "github" : "" },
         ], description: "Copy the reference from the repository wizard. Choose an unused backup name. If adding origin fails after renaming, the original remote stays under that name; clear this field before retrying." });
-        const publish = stage("publish", "Publish your branch", "Review repository visibility before uploading source and recorded session logs. Commit intended changes first. New repositories also need their intended base branch published.");
+        const publish = stage("publish", "Publish your branch", "Review repository visibility before uploading source and recorded session logs. Commit intended changes first. New repositories also need their intended base branch published.", false, { number: "4.4", parent: nested });
         action(publish, "push", { ready: hosted });
-        const trail = stage("trail", "Create your first Trail", "Use the feature branch prepared in Copilot. The CLI publishes the Trail without committing or switching this app-managed checkout. On a base branch it may derive a new remote branch from the title.");
-        action(trail, "trail", { ready: hosted, fields: [
-            { name: "title", label: "Trail title", placeholder: "Describe your change", required: true },
-        ] });
+        const trail = stage("trail", "Create your first Trail with your agent", "Ask Copilot or another coding agent to create a branch, create a Trail for that branch, update the code, commit and push, then open the Trail when ready.", false, { number: "5" });
+        trail.append(node("p", "Copy this example into your agent's conversation. This is a prompt, not a terminal command; it does not run automatically."),
+            copyBlock("Create a new trail and branch to update the README. Update the README to explain that this repository has joined the Rebellion, commit and push. Open the trail when ready.", "Copy agent prompt").wrapper,
+            node("p", "In a Copilot-managed worktree, let the agent use the app's branch controls or the prepared branch rather than switching another session's checkout.", "muted"));
     }
-    if (section !== "publish") {
-        const brain = stage("brain", "Add repository memory with Brain", "Optional: build searchable repository context. Brain is not required for Trails.", section !== "brain");
+    {
+        const brain = stage("brain", "Add repository memory with Brain", "Optional: build searchable repository context. Brain is not required for Trails.", section !== "brain", { number: section === "brain" ? "1" : "6" });
         action(brain, "brain", { ready: enabled });
         const background = node("details");
         background.append(node("summary", "Optional background updates (can spend tokens)"));
         action(background, "brain-background", { ready: () => enabled() && stages.get("brain")?.complete === true });
         brain.append(background);
     }
-    view.append(node("p", "Checkboxes are read-only checks, not a record of clicks. Unchecked means missing; a dash means not verified. Checks run every 10 seconds while this page is visible.", "muted"));
+    view.append(node("p", "Checkboxes are read-only checks, not a record of clicks. Unchecked means missing; a dash means not verified. Progress refreshes every 10 seconds while visible, except for the sign-in and repository checks in Step 4.", "muted"));
     target.replaceChildren(view);
 
-    function updateChecks(checks) {
+    function updateChecks() {
+        const { login, hosting } = cloudChecks;
+        const cloudReady = login?.complete === true && hosting?.complete === true;
+        const cloudJustReady = cloudReady && stages.get("cloud")?.complete !== true;
+        const checks = { ...localChecks, ...cloudChecks, cloud: {
+            complete: cloudReady ? true : login?.complete === false || hosting?.complete === false ? false : null,
+            detail: [login?.detail, hosting?.detail].filter(Boolean).join(" ") || "Checking sign-in and repository status.",
+        } };
+        // Repo visibility alone does not verify this checkout's origin or a branch push.
+        if (hosting?.complete !== true) checks.connect = checks.publish = hosting;
         for (const [id, stage] of stages) {
             const result = checks[id] || { complete: null, detail: "Not verified yet." };
+            if ((result.complete === true && stage.complete !== true) || (cloudJustReady && stage.parent)) stage.details.open = false;
             stage.complete = result.complete;
             stage.checkbox.checked = result.complete === true;
             stage.checkbox.indeterminate = result.complete === null;
             stage.status.textContent = `${result.complete === true ? "Complete" : result.complete === false ? "Missing" : "Not verified"} · ${result.detail}`;
             stage.item.setAttribute("data-state", result.complete === true ? "complete" : result.complete === false ? "missing" : "unknown");
         }
-        const required = [...stages.values()].filter(stage => !stage.optional);
-        const next = required.find(stage => stage.complete !== true);
+        const required = [...stages.values()].filter(stage => !stage.optional && !stage.parent);
+        const next = [...stages.values()].find(stage => !stage.optional && !stage.group && stage.complete !== true
+            && !(stage.parent && cloudReady));
         for (const stage of stages.values()) stage.item.setAttribute("data-next", String(stage.id === next?.id));
         if (next && next.id !== nextStep) {
+            if (next.parent) stages.get("cloud").details.open = true;
             next.details.open = true;
-            nextStep = next.id;
         }
+        nextStep = next?.id;
         progress.textContent = next ? `Next: ${next.title}. ${required.filter(stage => stage.complete === true).length} of ${required.length} checks complete.`
             : "All required checks are complete.";
         done.hidden = !onDone || (section === "brain" ? stages.get("brain")?.complete !== true : !hosted());
         for (const update of actions) update();
+    }
+    async function checkCloud() {
+        if (disposed || cloudRefresh.disabled) return;
+        cloudRefresh.disabled = true;
+        cloudRefresh.textContent = "Checking cloud status...";
+        try {
+            const result = await get("setup-cloud");
+            if (!result?.login || !result?.hosting) throw new Error("Invalid cloud status response.");
+            cloudChecks = result;
+        } catch (error) {
+            const unknown = { complete: null, detail: `Could not check cloud status: ${error.message}` };
+            cloudChecks = { login: unknown, hosting: unknown };
+        } finally {
+            if (!disposed) {
+                cloudRefresh.disabled = false;
+                cloudRefresh.textContent = "Recheck cloud status";
+                updateChecks();
+            }
+        }
     }
     async function checkProgress() {
         if (disposed || checking) return;
@@ -209,10 +351,12 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
             issue.textContent = state.status.error || "";
             issue.hidden = !state.status.error;
             onOverview?.(state);
-            updateChecks(result.checks);
+            localChecks = result.checks;
+            updateChecks();
         } catch (error) {
             if (!disposed) {
-                updateChecks({});
+                localChecks = {};
+                updateChecks();
                 progress.textContent = `Progress could not be checked: ${error.message}`;
             }
         } finally {
@@ -233,12 +377,13 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
     }
     const checkOnReturn = () => { if (!pageDocument.hidden) checkProgress(); };
     pageDocument.addEventListener?.("visibilitychange", checkOnReturn);
-    updateChecks({
+    localChecks = {
         install: { complete: installed(), detail: installed() ? "CLI detected." : "CLI is missing." },
         sessions: { complete: Boolean(state.status.enabled), detail: "Session tracking status." },
-        connect: { complete: Boolean(state.hosted), detail: "Entire origin status." },
-    });
+    };
+    updateChecks();
     checkProgress();
+    if (cloudRefresh) checkCloud();
     return () => {
         disposed = true;
         clearTimeout(timer);
