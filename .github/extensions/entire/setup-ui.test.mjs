@@ -37,7 +37,7 @@ const stage = (target, title) => target.all().find(element => element.className 
     && element.children[0].children[0].all().some(child => child.tag === "strong"
         && (child.textContent === title || child.textContent === `${title} (optional)`)));
 const progress = (overview, values = {}) => ({ overview, checks: Object.fromEntries(
-    ["install", "sessions", "agents", "connect", "publish", "trail", "brain"].map(id => [id, { complete: values[id] ?? false, detail: `${id} checked` }])) });
+    ["install", "sessions", "agents", "connect", "publish", "trail", "brain-install", "brain-setup", "brain-connect"].map(id => [id, { complete: values[id] ?? false, detail: `${id} checked` }])) });
 const cloudStatus = (loggedIn, found) => ({ login: { complete: loggedIn, detail: "Sign-in checked." },
     hosting: { complete: found, detail: "Repository checked." } });
 
@@ -54,7 +54,8 @@ test("disabled projects get an ordered runnable checklist, without running setup
     assert.match(target.textContent, /not set up/);
     const commands = target.all().filter(element => element.tag === "pre").map(element => element.textContent).join("\n");
     for (const command of ["entire enable", "entire agent add copilot-cli", "entire session current",
-        "entire brain setup --no-backfill --no-daemon", "entire repo create", "entire repo mirror add", "git push -u origin HEAD"]) {
+        "entire plugin install brain", "entire plugin list", "entire brain setup --no-backfill --no-daemon",
+        "entire brain connect && entire brain status", "entire repo create", "entire repo mirror add", "git push -u origin HEAD"]) {
         assert.ok(commands.includes(command), command);
     }
     assert.match(target.textContent, /spend agent tokens/);
@@ -220,7 +221,9 @@ test("the setup guide offers step-by-step or a copyable Entire enablement prompt
     assert.match(copied[0], /Sign in with entire login/);
     assert.match(copied[0], /Ask me which Entire project and repository to use/);
     assert.match(copied[0], /preserve any existing origin/);
-    assert.match(copied[0], /set up Brain for this repository/);
+    assert.match(copied[0], /Set up Brain in three sub-steps/);
+    assert.match(copied[0], /entire plugin install brain/);
+    assert.match(copied[0], /entire brain connect/);
 });
 
 test("cloud onboarding is numbered, defaults to a native repository and uses an agent prompt for the first Trail", async t => {
@@ -250,6 +253,10 @@ test("cloud onboarding is numbered, defaults to a native repository and uses an 
         ["Create your first Trail with your agent", "5"], ["Add repository memory with Brain", "6"]]) {
         assert.equal(stage(target, title).all().find(element => element.className === "setup-number").textContent, number);
     }
+    const brain = stage(target, "Add repository memory with Brain");
+    assert.deepEqual(brain.all().find(element => element.className === "setup-steps setup-substeps").children
+        .map(item => item.all().find(element => element.className === "setup-number").textContent), ["6.1", "6.2", "6.3"]);
+    assert.ok(stage(brain, "Connect Brain to Entire"));
     const trail = stage(target, "Create your first Trail with your agent");
     assert.match(trail.textContent, /Create a new Entire Trail "Update the readme saying that this project has Joined the Rebellion"/);
     assert.match(trail.textContent, /Attach this branch to the Trail you have created\nOpen the trail/);
@@ -377,6 +384,9 @@ test("Brain shows setup for missing data or plugin, but preserves unrelated erro
             } else {
                 assert.ok(setup);
                 assert.match(setup.textContent, /entire brain setup/);
+                assert.deepEqual(setup.all().find(element => element.className === "setup-steps setup-substeps").children
+                    .map(item => item.all().find(element => element.className === "setup-number").textContent), ["1.1", "1.2", "1.3"]);
+                for (const command of ["entire plugin install brain", "entire brain connect"]) assert.match(setup.textContent, new RegExp(command));
                 assert.equal(setup.textContent.includes("entire repo create"), false);
                 assert.equal(target.all().find(element => element.className === "brain-tools").hidden, true);
                 if (state === "missing-plugin") assert.match(setup.textContent, /unknown command/);

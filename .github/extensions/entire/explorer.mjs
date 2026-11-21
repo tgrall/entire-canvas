@@ -217,27 +217,47 @@ export function createExplorer(repoPath, execute = run, cliPath) {
             connect: check(state.hosted, state.hosted ? "Origin points to Entire." : "Origin is not connected to Entire."),
             publish: check(false, "Connect origin to Entire first."),
             trail: check(false, "Connect origin to Entire first."),
-            brain: check(false, "Install the CLI and enable tracking first."),
+            "brain-install": check(false, "Install the CLI first."),
+            "brain-setup": check(false, "Install the CLI and enable tracking first."),
+            "brain-connect": check(false, "Set up the local Brain first."),
         };
         async function inspect(name, read) {
             try { checks[name] = await read(); }
             catch (error) { checks[name] = check(null, `Could not verify: ${error.message}`); }
         }
         const pending = [];
-        if (state.cliAvailable && state.status.enabled) {
-            pending.push(inspect("brain", async () => {
-                let data;
-                try { data = await json(["brain", "overview", "--json"], 30000); }
-                catch (error) {
-                    if (/unknown command ["']brain["']/i.test(error.message)) return check(false, "The Brain plugin is not installed.");
-                    throw error;
+        if (state.cliAvailable) {
+            pending.push((async () => {
+                await inspect("brain-install", async () => {
+                    const version = /^\s*brain\s+(\S+)/m.exec(await entire(["plugin", "list"], 30000))?.[1];
+                    return check(Boolean(version), version ? `Brain plugin ${version} is installed for this user.`
+                        : "The Brain plugin is not installed on this machine.");
+                });
+                if (checks["brain-install"].complete === false) {
+                    checks["brain-setup"] = check(false, "Install the Brain plugin first.");
+                    return;
                 }
-                if (!["current", "absent", "outdated", "unsupported"].includes(data?.brain?.manifest_state)) {
-                    throw new Error("Entire returned an unrecognized Brain state.");
-                }
-                return check(data.brain.manifest_state === "current",
-                    data.brain.manifest_state === "current" ? "Local Brain is ready." : `Brain state: ${data.brain.manifest_state}.`);
-            }));
+                if (!state.status.enabled) return;
+                await inspect("brain-setup", async () => {
+                    let data;
+                    try { data = await json(["brain", "status", "--json"], 30000); }
+                    catch (error) {
+                        if (/unknown command ["']brain["']/i.test(error.message)) return check(false, "The Brain plugin is not installed.");
+                        throw error;
+                    }
+                    if (!["current", "absent", "outdated", "unsupported"].includes(data?.brain?.manifest_state)) {
+                        throw new Error("Entire returned an unrecognized Brain state.");
+                    }
+                    const hosted = data.hosted?.state;
+                    if (data.brain.manifest_state !== "current") checks["brain-connect"] = check(false, "Set up the local Brain first.");
+                    else if (data.hosted?.no_egress) checks["brain-connect"] = check(false, "Network egress is disabled for this Brain.");
+                    else if (typeof hosted !== "string" || !hosted) checks["brain-connect"] = check(null, "Hosted Brain state was not reported.");
+                    else checks["brain-connect"] = check(hosted !== "disconnected", hosted === "disconnected"
+                        ? "Brain is local only. Connect it to sync with Entire." : `Hosted Brain: ${hosted.replace(/[_-]/g, " ")}.`);
+                    return check(data.brain.manifest_state === "current",
+                        data.brain.manifest_state === "current" ? "Local Brain is ready." : `Brain state: ${data.brain.manifest_state}.`);
+                });
+            })());
         }
         if (state.cliAvailable && state.status.enabled && state.hosted) {
             pending.push(inspect("publish", async () => {

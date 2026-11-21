@@ -6,7 +6,10 @@ const enablementPrompt = `Follow every step in the Entire setup guide open in th
 2. Enable Entire session recording with the interactive setup. Explain the changes and ask before proceeding. Then connect Copilot CLI by checking the configured agents and adding copilot-cli if it is missing. Do not claim the current session was recorded; verify using the guide's checks.
 3. Sign in with entire login. Let me complete any browser or device authentication; never ask me to share credentials.
 4. Ask me which Entire project and repository to use, and whether I want to create an Entire repository or mirror a GitHub repository. Explain that a project can contain multiple repositories. Do not create the project or repository until I confirm. Then connect this checkout to the selected repository. Show the current Git remotes first; preserve any existing origin under a backup name rather than overwriting or deleting it. Review repository visibility and explain that publishing uploads source code and may include recorded session logs. Ask before changing remotes or pushing, then publish the intended branch and verify it.
-5. Install and set up Brain for this repository, then verify its status and connection using the guide. Ask before installing the Brain plugin or running setup. Use the guide's default local setup without backfill or a background watcher; do not enable either unless I ask.
+5. Set up Brain in three sub-steps, asking before each change and verifying each result using the guide:
+   5.1. Check whether the Brain plugin is already installed globally for my user with entire plugin list. If it is missing, install it with entire plugin install brain.
+   5.2. Set up Brain for this repository using the guide's default local setup without backfill or a background watcher; do not enable either unless I ask. Verify it with entire brain status.
+   5.3. Optionally connect this repository's Brain to Entire with entire brain connect. Ask me first, and only offer it once I am signed in and this checkout is connected to an Entire repository.
 
 Use the guide's supported commands and checks rather than guessing. Stop and ask me whenever a choice or confirmation is needed. Never report a step complete unless its result has been verified.`;
 
@@ -112,7 +115,7 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
     const list = node("ol", null, "setup-steps");
     view.append(list);
 
-    function stage(id, title, description, optional = false, { number, parent, group = false } = {}) {
+    function stage(id, title, description, optional = false, { number, parent, parentId, group = false } = {}) {
         const item = node("li", null, "setup-step");
         const details = node("details");
         const heading = node("summary");
@@ -131,7 +134,7 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
         details.append(heading, body);
         item.append(details);
         (parent || list).append(item);
-        stages.set(id, { id, title, item, details, status, checkbox, optional, parent, group, complete: null });
+        stages.set(id, { id, title, item, details, status, checkbox, optional, parent, parentId, group, complete: null });
         return body;
     }
 
@@ -237,9 +240,9 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
         cloud.append(cloudRefresh);
         const nested = node("ol", null, "setup-steps setup-substeps");
         cloud.append(nested);
-        const login = stage("login", "Sign in or create an account", "Run entire login and finish in your browser. You can sign in to an existing account or create one during login.", false, { number: "4.1", parent: nested });
+        const login = stage("login", "Sign in or create an account", "Run entire login and finish in your browser. You can sign in to an existing account or create one during login.", false, { number: "4.1", parent: nested, parentId: "cloud" });
         action(login, "login", { ready: installed });
-        const hosting = stage("hosting", "Choose how to host your repository", "Create an Entire repository or mirror a GitHub repository.", false, { number: "4.2", parent: nested });
+        const hosting = stage("hosting", "Choose how to host your repository", "Create an Entire repository or mirror a GitHub repository.", false, { number: "4.2", parent: nested, parentId: "cloud" });
         const choices = node("section", null, "setup-hosting");
         const select = node("select");
         select.setAttribute("aria-label", "Repository hosting option");
@@ -262,12 +265,12 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
         });
         choices.append(select, native, mirror);
         hosting.append(choices);
-        const connect = stage("connect", "Connect this local checkout to Entire", "Use the repository reference from the previous step. Existing remotes are never overwritten.", false, { number: "4.3", parent: nested });
+        const connect = stage("connect", "Connect this local checkout to Entire", "Use the repository reference from the previous step. Existing remotes are never overwritten.", false, { number: "4.3", parent: nested, parentId: "cloud" });
         action(connect, "connect", { ready: enabled, fields: [
             { name: "repository", label: "Entire repository reference", placeholder: "/gh/OWNER/REPO or /et/PROJECT/REPO", required: true },
             { name: "backup", label: "Preserve existing origin as (leave empty if none)", value: state.hasOrigin && !state.hosted ? "github" : "" },
         ], description: "Copy the reference from the repository wizard. Choose an unused backup name. If adding origin fails after renaming, the original remote stays under that name; clear this field before retrying." });
-        const publish = stage("publish", "Publish your branch", "Review repository visibility before uploading source and recorded session logs. Commit intended changes first. New repositories also need their intended base branch published.", false, { number: "4.4", parent: nested });
+        const publish = stage("publish", "Publish your branch", "Review repository visibility before uploading source and recorded session logs. Commit intended changes first. New repositories also need their intended base branch published.", false, { number: "4.4", parent: nested, parentId: "cloud" });
         action(publish, "push", {
             ready: hosted,
             blockedReason: () => !installed() ? "Install the Entire CLI before publishing."
@@ -285,12 +288,32 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
             trailsButton);
     }
     {
-        const brain = stage("brain", "Add repository memory with Brain", "Optional: build searchable repository context. Brain is not required for Trails.", section !== "brain", { number: section === "brain" ? "1" : "6" });
-        action(brain, "brain", { ready: enabled });
+        const inBrain = section === "brain";
+        const number = inBrain ? (stages.has("install") ? "2" : "1") : "6";
+        const brain = stage("brain", "Add repository memory with Brain", inBrain
+            ? "Install Brain once on this machine, build it for this repository, then optionally connect it to Entire."
+            : "Optional: build searchable repository context. Brain is not required for Trails.", !inBrain, { number, group: true });
+        const nested = node("ol", null, "setup-steps setup-substeps");
+        brain.append(nested);
+        const install = stage("brain-install", "Install Brain on this machine", "Brain is an Entire plugin installed once for your user account and shared by every repository. Skip this if the check below is already complete.", false, { number: `${number}.1`, parent: nested, parentId: "brain" });
+        action(install, "brain-install", { ready: installed });
+        action(install, "brain-check", { ready: installed, description: "Lists installed plugins. Look for brain in the output." });
+        const setup = stage("brain-setup", "Set up Brain on this repository", "Build the local Brain for this checkout. This default spends no agent tokens.", false, { number: `${number}.2`, parent: nested, parentId: "brain" });
+        action(setup, "brain-setup", {
+            ready: () => enabled() && stages.get("brain-install")?.complete !== false,
+            blockedReason: () => !enabled() ? "Enable session tracking before setting up Brain." : `Install the Brain plugin in Step ${number}.1 first.`,
+        });
         const background = node("details");
         background.append(node("summary", "Optional background updates (can spend tokens)"));
-        action(background, "brain-background", { ready: () => enabled() && stages.get("brain")?.complete === true });
-        brain.append(background);
+        action(background, "brain-background", { ready: () => enabled() && stages.get("brain-setup")?.complete === true });
+        setup.append(background);
+        const connect = stage("brain-connect", "Connect Brain to Entire", "Sync this repository's Brain with its hosted Brain on Entire. Requires an Entire sign-in and this checkout attached to an Entire repository.", true, { number: `${number}.3`, parent: nested, parentId: "brain" });
+        action(connect, "brain-connect", {
+            ready: () => hosted() && stages.get("brain-setup")?.complete === true,
+            blockedReason: () => stages.get("brain-setup")?.complete !== true ? `Set up Brain on this repository in Step ${number}.2 first.`
+                : inBrain ? "Connect this checkout to an Entire repository in the Trails setup guide first."
+                    : "Connect this checkout's origin to Entire in Step 4.3 first.",
+        });
     }
     view.append(node("p", "Checkboxes are read-only checks, not a record of clicks. Unchecked means missing; a dash means not verified. Progress refreshes every 10 seconds while visible, except for the sign-in and repository checks in Step 4.", "muted"));
     target.replaceChildren(view);
@@ -299,15 +322,19 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
         const { login, hosting } = cloudChecks;
         const cloudReady = login?.complete === true && hosting?.complete === true;
         const cloudJustReady = cloudReady && stages.get("cloud")?.complete !== true;
+        const brainSteps = ["brain-install", "brain-setup"].map(id => localChecks[id]);
         const checks = { ...localChecks, ...cloudChecks, cloud: {
             complete: cloudReady ? true : login?.complete === false || hosting?.complete === false ? false : null,
             detail: [login?.detail, hosting?.detail].filter(Boolean).join(" ") || "Checking sign-in and repository status.",
+        }, brain: {
+            complete: brainSteps.every(step => step?.complete === true) ? true : brainSteps.some(step => step?.complete === false) ? false : null,
+            detail: [...brainSteps, localChecks["brain-connect"]].map(step => step?.detail).filter(Boolean).join(" ") || "Checking Brain status.",
         } };
         // Repo visibility alone does not verify this checkout's origin or a branch push.
         if (hosting?.complete !== true) checks.publish = hosting;
         for (const [id, stage] of stages) {
             const result = checks[id] || { complete: null, detail: "Not verified yet." };
-            if ((result.complete === true && stage.complete !== true) || (cloudJustReady && stage.parent)) stage.details.open = false;
+            if ((result.complete === true && stage.complete !== true) || (cloudJustReady && stage.parentId === "cloud")) stage.details.open = false;
             stage.complete = result.complete;
             stage.checkbox.checked = result.complete === true;
             stage.checkbox.indeterminate = result.complete === null;
@@ -315,11 +342,12 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
             stage.item.setAttribute("data-state", result.complete === true ? "complete" : result.complete === false ? "missing" : "unknown");
         }
         const required = [...stages.values()].filter(stage => !stage.optional && !stage.parent);
-        const next = [...stages.values()].find(stage => !stage.optional && !stage.group && stage.complete !== true
-            && !(stage.parent && cloudReady));
+        const optional = stage => stage.optional || Boolean(stage.parentId && stages.get(stage.parentId).optional);
+        const next = [...stages.values()].find(stage => !optional(stage) && !stage.group && stage.complete !== true
+            && !(stage.parentId === "cloud" && cloudReady));
         for (const stage of stages.values()) stage.item.setAttribute("data-next", String(stage.id === next?.id));
         if (next && next.id !== nextStep) {
-            if (next.parent) stages.get("cloud").details.open = true;
+            if (next.parentId) stages.get(next.parentId).details.open = true;
             next.details.open = true;
         }
         nextStep = next?.id;

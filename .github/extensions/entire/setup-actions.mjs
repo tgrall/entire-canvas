@@ -33,9 +33,18 @@ export const setupActions = {
         title: "Create a Trail",
         note: "Creates a Trail and publishes its branch. This does not commit changes or switch this checkout.",
     },
-    brain: {
+    "brain-install": {
+        title: "Install the Brain plugin",
+        note: "Installs the Brain plugin once for your user account, so every repository on this machine can use it.",
+    },
+    "brain-check": { title: "Check installed plugins" },
+    "brain-setup": {
         title: "Build the local Brain",
-        note: "Installs the Brain plugin and builds local repository context without token-spending backfill or a background watcher.",
+        note: "Builds local repository context without token-spending backfill or a background watcher.",
+    },
+    "brain-connect": {
+        title: "Connect Brain to Entire",
+        note: "Binds this repository's Brain to its hosted Brain on Entire and runs a first sync. Memories stay local until you connect.",
     },
     "brain-background": {
         title: "Enable background Brain updates",
@@ -83,7 +92,10 @@ export function setupCommand(action, params = {}, { platform, cli = "entire" } =
             }
             return `${entire} trail create ${shellQuote(`--title=${title}`)}`;
         }
-        case "brain": return `${entire} plugin install brain && ${entire} brain setup --no-backfill --no-daemon`;
+        case "brain-install": return `${entire} plugin install brain`;
+        case "brain-check": return `${entire} plugin list`;
+        case "brain-setup": return `${entire} brain setup --no-backfill --no-daemon`;
+        case "brain-connect": return `${entire} brain connect && ${entire} brain status`;
         case "brain-background": return `${entire} brain setup --backfill --daemon`;
     }
 }

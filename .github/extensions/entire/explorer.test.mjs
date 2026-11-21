@@ -272,7 +272,8 @@ test("setup progress verifies local and hosted results without loading checkpoin
             ? "# branch.upstream origin/feature\n# branch.ab +0 -0\n"
             : "# branch.upstream origin/feature\n# branch.ab +1 -0\n";
         if (args[0] === "status") return JSON.stringify({ enabled, agents: enabled ? ["Copilot CLI"] : null });
-        if (args[0] === "brain") return '{"brain":{"manifest_state":"current"}}';
+        if (args[0] === "plugin" && args[1] === "list") return "Managed plugin directory: /x\n\n  brain   v0.5.1   → /x/entire-brain\n";
+        if (args[0] === "brain") return '{"brain":{"manifest_state":"current"},"hosted":{"state":"disconnected"}}';
         if (args[0] === "trail" && args[1] === "list") {
             if (offline) throw new Error("Network unavailable.");
             return JSON.stringify({ items: hasTrail ? [{ number: 1 }] : [] });
@@ -283,12 +284,15 @@ test("setup progress verifies local and hosted results without loading checkpoin
     assert.equal(result.checks.sessions.complete, false);
     assert.equal(result.checks.agents.complete, false);
     assert.equal(calls.some(call => call[1] === "trail" || call[1] === "brain"), false);
+    assert.equal(result.checks["brain-install"].complete, true);
+    assert.match(result.checks["brain-install"].detail, /v0\.5\.1/);
     enabled = true;
     result = await explorer.read("setup-progress");
     assert.equal(result.checks.agents.complete, true);
     assert.equal(result.checks.publish.complete, false);
     assert.equal(result.checks.trail.complete, false);
-    assert.equal(result.checks.brain.complete, true);
+    assert.equal(result.checks["brain-setup"].complete, true);
+    assert.equal(result.checks["brain-connect"].complete, false);
     pushed = true;
     hasTrail = true;
     result = await explorer.read("setup-progress");
