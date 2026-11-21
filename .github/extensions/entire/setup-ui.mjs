@@ -71,15 +71,15 @@ function copyBlock(text, label = "Copy") {
     return { wrapper, pre, button };
 }
 
-export function renderSetup(target, { overview, get, section = "all", error, onOverview, onDone }) {
+export function renderSetup(target, { overview, get, section = "all", error, onOverview, onDone, embedded = false }) {
     const pageDocument = document;
     let disposed = false, checking = false, timer, nextStep, launching = false;
     let state = overview;
     let localChecks = {}, cloudChecks = {}, cloudRefresh, trailsButton;
     const stages = new Map(), actions = [];
     const view = node("section", null, "setup-view");
-    view.append(node("h2", section === "brain" ? "Add a Brain to this project" : "Your path to a first Trail"),
-        node("p", "Follow the connected steps below. Every command reuses the same project terminal by default. Finish the previous command before running the next; select Open in a new terminal only when you need a separate shell."),
+    if (!embedded) view.append(node("h2", section === "brain" ? "Add a Brain to this project" : "Your path to a first Trail"));
+    view.append(node("p", "Follow the connected steps below. Every command reuses the same project terminal by default. Finish the previous command before running the next; select Open in a new terminal only when you need a separate shell."),
         node("p", state.repoPath, "setup-project"));
     const issue = node("p", error || state.status.error, "notice");
     issue.hidden = !(error || state.status.error);

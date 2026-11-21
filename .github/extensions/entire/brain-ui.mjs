@@ -204,6 +204,26 @@ export function renderBrain(target, { get, overview }) {
             if (!disposed && error.name !== "AbortError") output.replaceChildren(node("p", error.message, "error"));
         } finally { if (!disposed) submit.disabled = false; }
     });
+    // Keeps the install, setup and connect sub-steps reachable once Brain exists; checks only poll while expanded.
+    function setupPanel(data) {
+        const panel = node("details", null, "brain-setup");
+        panel.append(node("summary", "Set up and connect Brain"));
+        const body = node("div");
+        panel.append(body);
+        const show = () => {
+            if (disposed) return;
+            if (panel.open && !stopSetup) stopSetup = renderSetup(body, { overview, get, section: "brain", embedded: true });
+            else if (!panel.open && stopSetup) {
+                stopSetup();
+                stopSetup = undefined;
+                body.replaceChildren();
+            }
+        };
+        panel.addEventListener("toggle", show);
+        panel.open = data.hosted?.state === "disconnected" && !data.hosted?.no_egress;
+        show();
+        return panel;
+    }
     async function loadSummary() {
         stopSetup?.();
         stopSetup = undefined;
@@ -217,7 +237,7 @@ export function renderBrain(target, { get, overview }) {
                 stopSetup = renderSetup(info, { overview, get, section: "brain", onDone: loadSummary });
             } else {
                 ready(true);
-                info.replaceChildren(summary(data));
+                info.replaceChildren(summary(data), setupPanel(data));
             }
         } catch (error) {
             if (disposed) return;

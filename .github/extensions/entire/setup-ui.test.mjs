@@ -394,3 +394,38 @@ test("Brain shows setup for missing data or plugin, but preserves unrelated erro
         } finally { stop(); }
     }
 });
+
+test("Brain keeps its setup sub-steps available after setup so it can still be connected", async t => {
+    const { target, overview } = fixture(t);
+    Object.assign(overview, { status: { enabled: true }, hosted: true });
+    for (const hosted of ["disconnected", "connected"]) {
+        const requests = [];
+        const stop = renderBrain(target, { overview, get: async (route, params) => {
+            requests.push({ route, params });
+            if (route === "brain-viewer") return { running: false };
+            if (route === "setup-progress") return progress(overview, { install: true, "brain-install": true, "brain-setup": true });
+            if (route === "setup-terminal") return { opened: true };
+            return { brain: { manifest_state: "current" }, hosted: { state: hosted } };
+        } });
+        try {
+            await settle();
+            const panel = target.all().find(element => element.className === "brain-setup");
+            assert.ok(target.all().find(element => element.className === "brain-summary"));
+            assert.equal(target.all().find(element => element.className === "brain-tools").hidden, false);
+            assert.equal(panel.open, hosted === "disconnected");
+            if (hosted === "connected") {
+                assert.equal(requests.some(request => request.route === "setup-progress"), false);
+                panel.open = true;
+                await panel.events.toggle();
+                await settle();
+            }
+            assert.deepEqual(panel.all().find(element => element.className === "setup-steps setup-substeps").children
+                .map(item => item.all().find(element => element.className === "setup-number").textContent), ["1.1", "1.2", "1.3"]);
+            assert.equal(stage(panel, "Set up Brain on this repository").all().find(element => element.type === "checkbox").checked, true);
+            const connect = runButton(card(panel, "Connect Brain to Entire"));
+            assert.equal(connect.disabled, false);
+            await connect.events.click();
+            assert.equal(requests.find(request => request.route === "setup-terminal").params.action, "brain-connect");
+        } finally { stop(); }
+    }
+});
