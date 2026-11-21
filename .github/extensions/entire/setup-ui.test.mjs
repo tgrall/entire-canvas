@@ -97,6 +97,39 @@ test("missing CLI and scoped setup guides keep installation and terminal failure
     assert.equal(target.textContent.includes("entire brain setup"), true);
 });
 
+test("publishing explains missing prerequisites and becomes runnable when connected", async t => {
+    const { target, overview } = fixture(t);
+    let result = progress({ ...overview, cliAvailable: false });
+    const requests = [];
+    t.after(renderSetup(target, { overview: result.overview, get: async (route, params) => {
+        requests.push({ route, params });
+        return route === "setup-cloud" ? cloudStatus(true, true) : route === "setup-terminal" ? { opened: true } : result;
+    } }));
+    await settle();
+    const publish = card(target, "Publish this branch");
+    const run = runButton(publish);
+    const refresh = target.all().find(element => element.tag === "button" && element.textContent === "Check progress");
+    assert.equal(run.disabled, true);
+    assert.match(publish.textContent, /Install the Entire CLI before publishing/);
+
+    result = progress(overview);
+    await refresh.events.click();
+    assert.equal(run.disabled, true);
+    assert.match(publish.textContent, /Enable session tracking in Step 2 before publishing/);
+
+    result = progress({ ...overview, status: { enabled: true } });
+    await refresh.events.click();
+    assert.equal(run.disabled, true);
+    assert.match(publish.textContent, /Connect this checkout's origin to Entire in Step 4.3/);
+
+    result = progress({ ...overview, status: { enabled: true }, hosted: true });
+    await refresh.events.click();
+    assert.equal(run.disabled, false);
+    assert.doesNotMatch(publish.textContent, /before publishing/);
+    await run.events.click();
+    assert.deepEqual(requests.find(request => request.route === "setup-terminal").params, { action: "push" });
+});
+
 test("live progress checks update read-only boxes, preserve form inputs and run entered values without consent", async t => {
     const { target, overview } = fixture(t);
     let result = progress(overview, { install: true });
@@ -218,8 +251,8 @@ test("cloud onboarding is numbered, defaults to a native repository and uses an 
         assert.equal(stage(target, title).all().find(element => element.className === "setup-number").textContent, number);
     }
     const trail = stage(target, "Create your first Trail with your agent");
-    assert.match(trail.textContent, /joined the Rebellion, commit and push\./);
-    assert.match(trail.textContent, /native Entire canvas's open_trail action/);
+    assert.match(trail.textContent, /Create a new Entire Trail "Update the readme saying that this project has Joined the Rebellion"/);
+    assert.match(trail.textContent, /Attach this branch to the Trail you have created\nOpen the trail/);
     assert.equal(trail.all().some(element => element.textContent === "Run in terminal"), false);
     const copied = [];
     const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
@@ -227,7 +260,7 @@ test("cloud onboarding is numbered, defaults to a native repository and uses an 
     t.after(() => previousNavigator ? Object.defineProperty(globalThis, "navigator", previousNavigator) : delete globalThis.navigator);
     const copy = trail.all().find(element => element.className === "setup-copy");
     await copy.events.click();
-    assert.match(copied[0], /^Create a new trail and branch .* Open trail \[number\]\.$/);
+    assert.equal(copied[0], 'Create a new Entire Trail "Update the readme saying that this project has Joined the Rebellion"\nCreate a new branch, and update the readme, and push the code\nAttach this branch to the Trail you have created\nOpen the trail');
     assert.equal(copy.textContent, "Copied");
     await card(target, "Check Entire installation").all().find(element => element.className === "setup-copy").events.click();
     assert.equal(copied[1], "entire version");
@@ -252,7 +285,9 @@ test("sign-in is independent of origin; rechecking a ready repository collapses 
         { install: true, sessions: true, agents: true, connect: true });
     const refresh = target.all().find(element => element.tag === "button" && element.textContent === "Check progress");
     await refresh.events.click();
-    assert.equal(cloud.attributes["data-state"], "missing", "origin alone cannot verify the remote repository");
+    await settle();
+    assert.equal(stage(cloud, "Connect this local checkout to Entire").attributes["data-state"], "complete", "an Entire origin completes the connect step");
+    assert.equal(cloud.attributes["data-state"], "missing", "the parent waits for the repository to be visible");
     remote = cloudStatus(true, true);
     const recheck = cloud.all().find(element => element.textContent === "Recheck cloud status");
     await recheck.events.click();

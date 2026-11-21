@@ -10,7 +10,10 @@ const enablementPrompt = `Follow every step in the Entire setup guide open in th
 
 Use the guide's supported commands and checks rather than guessing. Stop and ask me whenever a choice or confirmation is needed. Never report a step complete unless its result has been verified.`;
 
-const firstTrailPrompt = "Create a new trail and branch to update the README. Update the README to explain that this repository has joined the Rebellion, commit and push. Use the native Entire canvas's open_trail action, replacing [number] with the new trail's number. Open trail [number].";
+const firstTrailPrompt = `Create a new Entire Trail "Update the readme saying that this project has Joined the Rebellion"
+Create a new branch, and update the readme, and push the code
+Attach this branch to the Trail you have created
+Open the trail`;
 
 const node = (tag, text, cls) => {
     const element = document.createElement(tag);
@@ -132,7 +135,7 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
         return body;
     }
 
-    function action(target, id, { description, fields = [], ready = () => true } = {}) {
+    function action(target, id, { description, fields = [], ready = () => true, blockedReason = () => "" } = {}) {
         const definition = setupActions[id];
         const card = node("section", null, "setup-action");
         card.append(node("h4", definition.title));
@@ -158,9 +161,10 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
         newTerminal.checked = false;
         newLabel.append(newTerminal, node("span", "Open in a new terminal"));
         card.append(newLabel);
-        const run = node("button", "Run in terminal");
+        const run = node("button", "Run in terminal", "setup-run");
         run.type = "button";
         run.setAttribute("aria-label", `${definition.title}: run in terminal`);
+        const blocked = node("p", null, "setup-action-feedback");
         const feedback = node("p", null, "setup-action-feedback");
         feedback.setAttribute("role", "status");
         const values = () => Object.fromEntries(inputs.map(field => [field.name, field.input.value.trim()]));
@@ -169,7 +173,10 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
             try { command.textContent = setupCommand(id, values(), { platform: state.platform }); }
             catch (error) { command.textContent = error.message; valid = false; }
             copy.disabled = !valid;
-            run.disabled = launching || !valid || !ready();
+            const available = ready();
+            run.disabled = launching || !valid || !available;
+            blocked.textContent = available ? "" : blockedReason();
+            blocked.hidden = !blocked.textContent;
         }
         for (const { input } of inputs) input.addEventListener("input", update);
         run.addEventListener("click", async () => {
@@ -194,7 +201,7 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
         });
         actions.push(update);
         update();
-        card.append(run, feedback);
+        card.append(run, blocked, feedback);
         target.append(card);
     }
     const installed = () => state.cliAvailable !== false;
@@ -243,9 +250,9 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
         }
         select.value = "create";
         const native = node("section");
-        native.append(node("p", "A project contains one or many repositories. Create a new project first, then choose that project in the repository wizard. You can also use an existing project."));
-        action(native, "create-project", { ready: enabled, description: "Choose the owner, project name and processing region in the interactive wizard." });
-        action(native, "create-repository", { ready: enabled, description: "Select the project you just created, then review the repository name and visibility." });
+        native.append(node("p", "A project contains one or many repositories. Creating a project is optional: use an existing project, or create one first and then choose it in the repository wizard. This step is complete once this checkout is attached to an Entire repository."));
+        action(native, "create-project", { ready: enabled, description: "Optional. Choose the owner, project name and processing region in the interactive wizard." });
+        action(native, "create-repository", { ready: enabled, description: "Select an existing project or the one you just created, then review the repository name and visibility." });
         const mirror = node("section");
         action(mirror, "mirror", { ready: enabled });
         mirror.hidden = true;
@@ -261,7 +268,12 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
             { name: "backup", label: "Preserve existing origin as (leave empty if none)", value: state.hasOrigin && !state.hosted ? "github" : "" },
         ], description: "Copy the reference from the repository wizard. Choose an unused backup name. If adding origin fails after renaming, the original remote stays under that name; clear this field before retrying." });
         const publish = stage("publish", "Publish your branch", "Review repository visibility before uploading source and recorded session logs. Commit intended changes first. New repositories also need their intended base branch published.", false, { number: "4.4", parent: nested });
-        action(publish, "push", { ready: hosted });
+        action(publish, "push", {
+            ready: hosted,
+            blockedReason: () => !installed() ? "Install the Entire CLI before publishing."
+                : !enabled() ? "Enable session tracking in Step 2 before publishing."
+                    : "Connect this checkout's origin to Entire in Step 4.3 before publishing.",
+        });
         const trail = stage("trail", "Create your first Trail with your agent", "Ask Copilot or another coding agent to create a branch, create a Trail for that branch, update the code, commit and push, then open the Trail in this canvas.", false, { number: "5" });
         trailsButton = node("button", "Browse Trails");
         trailsButton.type = "button";
@@ -292,7 +304,7 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
             detail: [login?.detail, hosting?.detail].filter(Boolean).join(" ") || "Checking sign-in and repository status.",
         } };
         // Repo visibility alone does not verify this checkout's origin or a branch push.
-        if (hosting?.complete !== true) checks.connect = checks.publish = hosting;
+        if (hosting?.complete !== true) checks.publish = hosting;
         for (const [id, stage] of stages) {
             const result = checks[id] || { complete: null, detail: "Not verified yet." };
             if ((result.complete === true && stage.complete !== true) || (cloudJustReady && stage.parent)) stage.details.open = false;
@@ -345,12 +357,15 @@ export function renderSetup(target, { overview, get, section = "all", error, onO
             const result = await get("setup-progress");
             if (disposed) return;
             if (!result?.overview || !result?.checks) throw new Error("The project progress check returned an invalid response.");
+            const wasHosted = state.hosted;
             state = result.overview;
             issue.textContent = state.status.error || "";
             issue.hidden = !state.status.error;
             onOverview?.(state);
             localChecks = result.checks;
             updateChecks();
+            // A newly attached Entire origin can now resolve its repository; recheck instead of waiting for a manual click.
+            if (cloudRefresh && state.hosted && !wasHosted) checkCloud();
         } catch (error) {
             if (!disposed) {
                 localChecks = {};

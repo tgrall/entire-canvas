@@ -186,8 +186,8 @@ export function createExplorer(repoPath, execute = run, cliPath) {
                 if (!statuses?.length || !statuses.every(status => typeof status === "string" && status)) {
                     throw new Error(`Readiness was not reported for ${data.repo}.`);
                 }
-                return { complete: statuses.every(status => status === "ready"),
-                    detail: `${kind} ${data.repo}: ${[...new Set(statuses)].join(", ")}.` };
+                return { complete: true,
+                    detail: `${kind} ${data.repo} is attached to this checkout (${[...new Set(statuses)].join(", ")}).` };
             } catch (error) {
                 if (/not in a git repository|not a git repository/i.test(error.message)) {
                     return { complete: false, detail: "This folder is not a Git repository. Open a Git checkout, then recheck." };

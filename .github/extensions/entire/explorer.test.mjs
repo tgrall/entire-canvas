@@ -326,7 +326,9 @@ test("cloud checks independently verify sign-in and native or mirrored repositor
     assert.equal(native.hosting.complete, true);
     assert.match(native.hosting.detail, /Entire-native repository/);
     repo.status = "provisioning";
-    assert.equal((await explorer.read("setup-cloud")).hosting.complete, false);
+    const provisioning = (await explorer.read("setup-cloud")).hosting;
+    assert.equal(provisioning.complete, true, "a created repository attached to this checkout completes hosting");
+    assert.match(provisioning.detail, /attached to this checkout \(provisioning\)/);
     signedIn = true;
     for (const [message, expected, detail] of [
         ['no repo matching "acme/widget" visible from your login', false, /visible to this login/],
