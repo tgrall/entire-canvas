@@ -26,6 +26,23 @@ The **Memories** section below Sessions loads independently using the selected c
 
 The trail-wide **Timeline** in the left pane below the changes shows description, assignee, priority, status, comment, and change-membership events, grouped by day with actor avatars and timestamps. It loads independently in pages of 20. **Change activity** remains scoped to the selected change's commits and reviews. GitHub avatars load directly from `avatars.githubusercontent.com`, with initials used when unavailable.
 
+## Install
+
+The extension is installable directly from its GitHub folder; no build or npm installation is required. Use a GitHub Copilot app version that supports extension canvases and repository-folder installation.
+
+Ask Copilot in the app:
+
+```text
+Install this canvas extension for my user across all projects:
+https://github.com/tgrall/entire-canvas/tree/main/.github/extensions/entire
+```
+
+For a repository-only installation, ask to install the same URL into the current project instead. Installation reloads extensions; then ask Copilot to open the **Entire** canvas.
+
+The installed folder includes its manifest, runtime modules, UI assets, MIT license, and bundled third-party license notices. The app supplies `@github/copilot-sdk`; do not install it separately. The manifest's `version: 1` is the package format version, not a release number.
+
+Installing from `main` takes a snapshot of the current code, not an automatically updating checkout. Reinstall from the same URL to update. To pin an installation, replace `main` in the URL with a commit SHA.
+
 ## Requirements and usage
 
 Install the [Entire CLI](https://docs.entire.io/installation) (0.12.0 or later) and Git. Reload Copilot extensions and open the **Entire** canvas, which starts on the **Trails** tab. The canvas uses the current Copilot session's working directory, including its worktree, for all CLI commands, Brain viewers, and terminals. It never substitutes another repository or the session's artifact directory.
