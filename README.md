@@ -12,7 +12,7 @@ A small arrow immediately after the trail title opens it on Entire.com in a new 
 
 The trail subtitle follows Entire's metadata row: colored status and type SVGs, priority glyphs, and assignee avatars and names. The SVG geometry is adapted from Entire's icon components. Missing priority and assignees appear as **No priority** and **Unassigned**. Assignee profiles load independently through the CLI's read-only API; failures show a retry without blocking the trail. These properties are display-only; edit them on Entire.com.
 
-The unofficial Marvin loader follows the canvas theme and respects reduced-motion settings. To replace it, update `loader.mjs` and `loader.css` while keeping the `createLoader(message, { compact })` interface.
+The unofficial Marvin loader follows the canvas theme and respects reduced-motion settings. To replace it, update `ui/loader.mjs` and `ui/loader.css` while keeping the `createLoader(message, { compact })` interface.
 
 The selected change opens with Entire's agent status cards, ported from Entire.com's `ChangeAgents`, `MonitorGrid`, and `MonitorCard`. Each agent (for example **Code review** or **Slop**) shows its latest verdict in green or amber over its last six runs. A run in flight pulses in the rightmost column, and canceled or failed runs show ✕. Hover over a column to preview that run's value. Repository runner monitors follow the agents. The cards read `GET /api/v1/repos/{repository}/changes/{number}?agent_history=runs` through `entire api`. On open changes they refresh every 5 seconds while a run is queued or running and every 30 seconds otherwise, skipping refreshes while the canvas is hidden.
 
@@ -28,26 +28,60 @@ The trail-wide **Timeline** in the left pane below the changes shows description
 
 ## Install
 
-The extension is installable directly from its GitHub folder; no build or npm installation is required. Use a GitHub Copilot app version that supports extension canvases and repository-folder installation.
+The repository root is the extension package, following the same manifest and entry-point convention as [Arcade Canvas](https://github.com/github/awesome-copilot/tree/main/extensions/arcade-canvas) and [AI Credits Breakdown](https://github.com/github/awesome-copilot/tree/main/extensions/ai-credits-breakdown). No build or npm installation is required. Use a GitHub Copilot app version that supports extension canvases.
 
 Ask Copilot in the app:
 
 ```text
-Install this canvas extension for my user across all projects:
-https://github.com/tgrall/entire-canvas/tree/main/.github/extensions/entire
+Install this canvas extension for my user across all projects, using the name "entire":
+https://github.com/tgrall/entire-canvas/tree/main
 ```
 
 For a repository-only installation, ask to install the same URL into the current project instead. Installation reloads extensions; then ask Copilot to open the **Entire** canvas.
 
-The installed folder includes its manifest, runtime modules, UI assets, MIT license, and bundled third-party license notices. The app supplies `@github/copilot-sdk`; do not install it separately. The manifest's `version: 1` is the package format version, not a release number.
+Keep the installed directory named `entire` so project/user precedence stays consistent. The installed folder includes its manifest, runtime modules, UI assets, MIT license, and bundled third-party license notices. The app supplies `@github/copilot-sdk`; do not install it separately. The manifest's `version: 1` is the package format version, not a release number.
 
 Installing from `main` takes a snapshot of the current code, not an automatically updating checkout. Reinstall from the same URL to update. To pin an installation, replace `main` in the URL with a commit SHA.
+
+For a manual user-wide installation into a new directory:
+
+```sh
+mkdir -p "${COPILOT_HOME:-$HOME/.copilot}/extensions"
+git clone https://github.com/tgrall/entire-canvas.git "${COPILOT_HOME:-$HOME/.copilot}/extensions/entire"
+```
+
+For project scope, clone into `.github/extensions/entire` in the target repository instead. Reload extensions after installing. If you already have an installation, update it rather than cloning over it; a Git-cloned installation can be updated with `git -C "${COPILOT_HOME:-$HOME/.copilot}/extensions/entire" pull --ff-only`, followed by a reload.
+
+## Package layout
+
+| Path | Purpose |
+| --- | --- |
+| `copilot-extension.json` | Extension identity and package format version. |
+| `extension.mjs` | Canvas registration, loopback HTTP routes, asset allowlist, and Copilot integration. |
+| Root `.mjs` helpers | CLI execution, navigation, search, memories, and modules shared with the UI. |
+| `ui/` | Canvas HTML, browser modules, styles, and vendored Markdown renderer with its license notices. |
+| `assets/` | Entire wordmarks, canvas icon, and agent logos. |
+| `test/` | Node tests for the backend, UI, and packaged asset routing. |
+| `CLI-AND-API.md` | Exhaustive command and API inventory. |
+| `LICENSE` | MIT license. |
+
+The package is no longer nested under `.github/extensions/entire` in this source repository. That path is only an installation location in a consuming project. Root-level source files are not auto-discovered by Copilot; install a copy in one of the extension directories to run it.
+
+## Development
+
+Run the test suite from the repository root:
+
+```sh
+node --test test/*.test.mjs
+```
+
+There is no compilation step. After changes, update the installed copy and reload extensions. Keep the whole package together: `extension.mjs` loads the UI and assets relative to itself, independently of the current project directory.
 
 ## Requirements and usage
 
 Install the [Entire CLI](https://docs.entire.io/installation) (0.12.0 or later) and Git. Reload Copilot extensions and open the **Entire** canvas, which starts on the **Trails** tab. The canvas uses the current Copilot session's working directory, including its worktree, for all CLI commands, Brain viewers, and terminals. It never substitutes another repository or the session's artifact directory.
 
-For use across projects, install a copy of `.github/extensions/entire` in `~/.copilot/extensions/entire` (or `$COPILOT_HOME/extensions/entire` when set), then reload extensions. The copy is independent of this worktree and must be updated after changes; a project's own `entire` extension takes precedence over the user copy.
+For use across projects, install this package in `~/.copilot/extensions/entire` (or `$COPILOT_HOME/extensions/entire` when set), then reload extensions. The copy is independent of this worktree and must be updated after changes; a project's own `entire` extension takes precedence over the user copy.
 
 If the CLI is missing or Entire is disabled, the canvas shows a connected, numbered setup checklist: install the CLI, enable tracking, and connect Copilot. Step **4: Use the Entire cloud platform** walks through signing in or creating an account with `entire login` (4.1), repository hosting (4.2), connecting this checkout (4.3), and publishing (4.4). Hosting defaults to **Create an Entire Repository**: create a project, which contains one or many repositories, then select it in the repository wizard; alternatively select **Mirror GitHub Repository**. Local recording begins for new agent sessions after hooks are enabled, independently of a cloud account.
 

@@ -1,10 +1,10 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { renderSetup } from "./setup-ui.mjs";
+import { renderSetup } from "../ui/setup-ui.mjs";
 
 globalThis.HTMLElement = class {};
 globalThis.customElements = { define() {} };
-const { renderBrain } = await import("./brain-ui.mjs");
+const { renderBrain } = await import("../ui/brain-ui.mjs");
 
 class Element {
     children = [];

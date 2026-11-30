@@ -1,10 +1,10 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { createExplorer, parseRemote } from "./explorer.mjs";
-import { changeDiffUrl, findingDiffUrl } from "./finding-link.mjs";
-import { queueFindingPrompt, queueOpenFindingsPrompt } from "./finding-prompt.mjs";
-import { entireRepositoryUrl } from "./external-link.mjs";
-import { createSearchQueue } from "./search.mjs";
+import { createExplorer, parseRemote } from "../explorer.mjs";
+import { changeDiffUrl, findingDiffUrl } from "../ui/finding-link.mjs";
+import { queueFindingPrompt, queueOpenFindingsPrompt } from "../finding-prompt.mjs";
+import { entireRepositoryUrl } from "../ui/external-link.mjs";
+import { createSearchQueue } from "../search.mjs";
 
 test("search uses compact JSON and safely passes text and filters to the CLI", async () => {
     const calls = [];

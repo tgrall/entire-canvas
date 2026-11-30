@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Entire</title>
-<link rel="stylesheet" href="./trail.css">
-<link rel="stylesheet" href="./loader.css">
-<link rel="stylesheet" href="./sessions.css">
-<link rel="stylesheet" href="./filters.css">
-<link rel="stylesheet" href="./brain.css">
-<link rel="stylesheet" href="./search.css">
-<link rel="stylesheet" href="./session-transcript.css">
-<link rel="stylesheet" href="./setup.css">
+<link rel="stylesheet" href="./ui/trail.css">
+<link rel="stylesheet" href="./ui/loader.css">
+<link rel="stylesheet" href="./ui/sessions.css">
+<link rel="stylesheet" href="./ui/filters.css">
+<link rel="stylesheet" href="./ui/brain.css">
+<link rel="stylesheet" href="./ui/search.css">
+<link rel="stylesheet" href="./ui/session-transcript.css">
+<link rel="stylesheet" href="./ui/setup.css">
 <style>
 :root { --status-bar-color: var(--background-color-default, light-dark(#fff, #161b22)); color-scheme: light dark; --entire-black-display: block; --entire-white-display: none; }
 @media (prefers-color-scheme: dark) {
@@ -60,8 +60,8 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--font-
   <div class="top">
     <div>
       <h1>
-        <img class="entire-lockup entire-lockup-black" src="./entire-lockup-black.svg" alt="Entire" width="112" height="28">
-        <img class="entire-lockup entire-lockup-white" src="./entire-lockup-white.svg" alt="Entire" width="112" height="28">
+        <img class="entire-lockup entire-lockup-black" src="./assets/entire-lockup-black.svg" alt="Entire" width="112" height="28">
+        <img class="entire-lockup entire-lockup-white" src="./assets/entire-lockup-white.svg" alt="Entire" width="112" height="28">
       </h1>
       <div id="repository" class="muted">Loading repository…</div>
     </div>
@@ -132,15 +132,15 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--font-
 </header>
 <main id="content" aria-live="polite"></main>
 <script type="module">
-import { renderTrail, renderTrailList, trailNumberField } from "./trail-ui.mjs";
-import { createLoader } from "./loader.mjs";
-import { renderSessions } from "./sessions-ui.mjs";
-import { choiceFilter } from "./filter-ui.mjs";
-import { renderBrain } from "./brain-ui.mjs";
-import { renderSearch } from "./search-ui.mjs";
-import { renderSessionTranscript, renderLocalSession } from "./session-transcript-ui.mjs";
-import { renderSetup } from "./setup-ui.mjs";
-import { entireExternalLink, entireRepositoryUrl } from "./external-link.mjs";
+import { renderTrail, renderTrailList, trailNumberField } from "./ui/trail-ui.mjs";
+import { createLoader } from "./ui/loader.mjs";
+import { renderSessions } from "./ui/sessions-ui.mjs";
+import { choiceFilter } from "./ui/filter-ui.mjs";
+import { renderBrain } from "./ui/brain-ui.mjs";
+import { renderSearch } from "./ui/search-ui.mjs";
+import { renderSessionTranscript, renderLocalSession } from "./ui/session-transcript-ui.mjs";
+import { renderSetup } from "./ui/setup-ui.mjs";
+import { entireExternalLink, entireRepositoryUrl } from "./ui/external-link.mjs";
 const content = document.querySelector("#content");
 const repo = document.querySelector("#repository");
 let overview, tab = document.querySelector("nav button[data-tab]").dataset.tab, generation = 0;

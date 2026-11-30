@@ -1,4 +1,4 @@
-import { setupActions, setupCommand } from "./setup-actions.mjs";
+import { setupActions, setupCommand } from "../setup-actions.mjs";
 
 const enablementPrompt = `Follow every step in the Entire setup guide open in this canvas, using it as the source of truth. Work only in this project, verify the current state before acting, and explain each result.
 

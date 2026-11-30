@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { timelineTitle, timelineDay, timelineAvatar } from "./timeline.mjs";
-import { createExplorer } from "./explorer.mjs";
+import { timelineTitle, timelineDay, timelineAvatar } from "../ui/timeline.mjs";
+import { createExplorer } from "../explorer.mjs";
 
 test("project timeline reads project events rather than the repository change feed and preserves its cursor", async () => {
     const calls = [];

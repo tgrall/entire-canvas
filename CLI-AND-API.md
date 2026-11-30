@@ -1,6 +1,6 @@
 # Canvas commands and APIs
 
-This inventory covers the canvas implementation in `.github/extensions/entire`, including automatic reads, user-initiated terminal commands, Entire API calls, and its local and Copilot interfaces. Placeholders such as `<repo-id>` and `<change>` represent validated runtime values; optional arguments are shown in brackets. Commands run in the current project directory. Entire API requests use `entire api` with the indicated method and target; jurisdiction-scoped requests pass `--jurisdiction <jurisdiction>`. API calls made internally by the Entire CLI itself are not enumerated here.
+This inventory covers the canvas package at the repository root (`extension.mjs`, its helper modules, and `ui/`), including automatic reads, user-initiated terminal commands, Entire API calls, and its local and Copilot interfaces. Placeholders such as `<repo-id>` and `<change>` represent validated runtime values; optional arguments are shown in brackets. Commands run in the current project directory. Entire API requests use `entire api` with the indicated method and target; jurisdiction-scoped requests pass `--jurisdiction <jurisdiction>`. API calls made internally by the Entire CLI itself are not enumerated here.
 
 | Kind | Command or API | Why / when used |
 | --- | --- | --- |

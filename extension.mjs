@@ -42,39 +42,39 @@ async function hasOtherProjectExtension(cwd, entryPath) {
 }
 
 const assets = new Map(await Promise.all([
-    ["", "index.html", "text/html"],
-    ["entire-lockup-black.svg", "entire-lockup-black.svg", "image/svg+xml"],
-    ["entire-lockup-white.svg", "entire-lockup-white.svg", "image/svg+xml"],
-    ["entire-symbol-dark-icon.svg", "entire-symbol-dark-icon.svg", "image/svg+xml"],
-    ["entire-symbol-light-icon.svg", "entire-symbol-light-icon.svg", "image/svg+xml"],
-    ["trail-ui.mjs", "trail-ui.mjs", "text/javascript"],
-    ["trail-metadata.mjs", "trail-metadata.mjs", "text/javascript"],
-    ["agent-cards.mjs", "agent-cards.mjs", "text/javascript"],
-    ["finding-link.mjs", "finding-link.mjs", "text/javascript"],
-    ["timeline.mjs", "timeline.mjs", "text/javascript"],
-    ["trail.css", "trail.css", "text/css"],
-    ["sessions-ui.mjs", "sessions-ui.mjs", "text/javascript"],
-    ["sessions.css", "sessions.css", "text/css"],
+    ["", "ui/index.html", "text/html"],
+    ["assets/entire-lockup-black.svg", "assets/entire-lockup-black.svg", "image/svg+xml"],
+    ["assets/entire-lockup-white.svg", "assets/entire-lockup-white.svg", "image/svg+xml"],
+    ["assets/entire-symbol-dark-icon.svg", "assets/entire-symbol-dark-icon.svg", "image/svg+xml"],
+    ["assets/entire-symbol-light-icon.svg", "assets/entire-symbol-light-icon.svg", "image/svg+xml"],
+    ["ui/trail-ui.mjs", "ui/trail-ui.mjs", "text/javascript"],
+    ["ui/trail-metadata.mjs", "ui/trail-metadata.mjs", "text/javascript"],
+    ["ui/agent-cards.mjs", "ui/agent-cards.mjs", "text/javascript"],
+    ["ui/finding-link.mjs", "ui/finding-link.mjs", "text/javascript"],
+    ["ui/timeline.mjs", "ui/timeline.mjs", "text/javascript"],
+    ["ui/trail.css", "ui/trail.css", "text/css"],
+    ["ui/sessions-ui.mjs", "ui/sessions-ui.mjs", "text/javascript"],
+    ["ui/sessions.css", "ui/sessions.css", "text/css"],
     ["session-transcript.mjs", "session-transcript.mjs", "text/javascript"],
-    ["session-transcript-ui.mjs", "session-transcript-ui.mjs", "text/javascript"],
-    ["session-transcript.css", "session-transcript.css", "text/css"],
+    ["ui/session-transcript-ui.mjs", "ui/session-transcript-ui.mjs", "text/javascript"],
+    ["ui/session-transcript.css", "ui/session-transcript.css", "text/css"],
     ...["claude", "gemini", "amp", "codex", "opencode", "copilot", "pi", "cursor", "droid", "kiro", "antigravity", "goose"]
-        .map(name => [`agent-${name}.svg`, `agent-${name}.svg`, "image/svg+xml"]),
-    ["external-link.mjs", "external-link.mjs", "text/javascript"],
-    ["filter-ui.mjs", "filter-ui.mjs", "text/javascript"],
-    ["filters.css", "filters.css", "text/css"],
-    ["brain-ui.mjs", "brain-ui.mjs", "text/javascript"],
-    ["brain.css", "brain.css", "text/css"],
-    ["search-ui.mjs", "search-ui.mjs", "text/javascript"],
-    ["search.css", "search.css", "text/css"],
-    ["setup-ui.mjs", "setup-ui.mjs", "text/javascript"],
+        .map(name => [`assets/agent-${name}.svg`, `assets/agent-${name}.svg`, "image/svg+xml"]),
+    ["ui/external-link.mjs", "ui/external-link.mjs", "text/javascript"],
+    ["ui/filter-ui.mjs", "ui/filter-ui.mjs", "text/javascript"],
+    ["ui/filters.css", "ui/filters.css", "text/css"],
+    ["ui/brain-ui.mjs", "ui/brain-ui.mjs", "text/javascript"],
+    ["ui/brain.css", "ui/brain.css", "text/css"],
+    ["ui/search-ui.mjs", "ui/search-ui.mjs", "text/javascript"],
+    ["ui/search.css", "ui/search.css", "text/css"],
+    ["ui/setup-ui.mjs", "ui/setup-ui.mjs", "text/javascript"],
     ["setup-actions.mjs", "setup-actions.mjs", "text/javascript"],
     ["shell.mjs", "shell.mjs", "text/javascript"],
-    ["setup.css", "setup.css", "text/css"],
-    ["loader.mjs", "loader.mjs", "text/javascript"],
-    ["loader.css", "loader.css", "text/css"],
-    ["markdown.mjs", "markdown.mjs", "text/javascript"],
-    ["vendor/markdown-it.mjs", "vendor/markdown-it.mjs", "text/javascript"],
+    ["ui/setup.css", "ui/setup.css", "text/css"],
+    ["ui/loader.mjs", "ui/loader.mjs", "text/javascript"],
+    ["ui/loader.css", "ui/loader.css", "text/css"],
+    ["ui/markdown.mjs", "ui/markdown.mjs", "text/javascript"],
+    ["ui/vendor/markdown-it.mjs", "ui/vendor/markdown-it.mjs", "text/javascript"],
 ].map(async ([route, file, type]) => [route, { type, body: await readFile(new URL(file, import.meta.url)) }])));
 
 async function startServer(repoPath, send) {
@@ -306,7 +306,7 @@ const canvas = createCanvas({
         }
     },
 });
-canvas.declaration.icon = "entire-tab-icon.png";
+canvas.declaration.icon = "assets/entire-tab-icon.png";
 
 const navigationGuidance = "When the user asks to open or show an Entire trail, session, checkpoint, or change findings, " +
     "use the native Entire canvas (canvasId \"entire\"): open it with open_canvas if needed, then call " +

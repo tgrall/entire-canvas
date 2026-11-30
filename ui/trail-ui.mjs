@@ -391,8 +391,8 @@ function findingIcon() {
     const icon = node("span", null, "trail-finding-icon");
     icon.setAttribute("aria-hidden", "true");
     for (const [file, theme] of [
-        ["entire-symbol-dark-icon.svg", "dark"],
-        ["entire-symbol-light-icon.svg", "light"],
+        ["assets/entire-symbol-dark-icon.svg", "dark"],
+        ["assets/entire-symbol-light-icon.svg", "light"],
     ]) {
         const image = node("img");
         image.src = `./${file}`;

@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { setupCommand } from "./setup-actions.mjs";
+import { setupCommand } from "../setup-actions.mjs";
 
 test("setup commands preserve existing remotes and reject malformed repository references", () => {
     assert.equal(setupCommand("connect", { repository: "/gh/acme/widget", backup: "github" }),

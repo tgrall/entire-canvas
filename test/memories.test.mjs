@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readChangeMemories } from "./memories.mjs";
+import { readChangeMemories } from "../memories.mjs";
 
 test("memories use all commit pages and checkpoint/session anchors, then collect all fact pages", async () => {
     const requests = [];

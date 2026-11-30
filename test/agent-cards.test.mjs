@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { agentCard, cardStatus, chartPoints, columnCount, loadAgentCards, renderAgentCards, valueDisplay } from "./agent-cards.mjs";
+import { agentCard, cardStatus, chartPoints, columnCount, loadAgentCards, renderAgentCards, valueDisplay } from "../ui/agent-cards.mjs";
 
 class Element {
     children = [];

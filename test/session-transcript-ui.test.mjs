@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 globalThis.HTMLElement = class {};
 globalThis.customElements = { define() {} };
-const { renderSessionTranscript } = await import("./session-transcript-ui.mjs");
+const { renderSessionTranscript } = await import("../ui/session-transcript-ui.mjs");
 
 class Element {
     children = [];
@@ -100,7 +100,7 @@ test("shows the session author's avatar and the agent's logo, with safe fallback
     const [user, agent] = elements("transcript-avatar");
     assert.equal(user.getAttribute("aria-label"), "octocat");
     assert.equal(user.children[0].src, "https://avatars.githubusercontent.com/octocat?s=48");
-    assert.equal(agent.children[0].src, "./agent-copilot.svg");
+    assert.equal(agent.children[0].src, "./assets/agent-copilot.svg");
     user.children[0].events.error();
     assert.equal(user.children.length, 0);
     assert.equal(user.textContent, "O");
@@ -224,7 +224,7 @@ test("keeps captured subagents visible, loads them on demand, and bulk-opens onl
     assert.equal(requests[1].params.subagentId, "child-agent");
     const childRows = elements("transcript-subagent-body")[0].all().filter(element => element.className.split(" ").includes("transcript-avatar-agent"));
     assert.ok(childRows.length >= 2);
-    assert.ok(childRows.every(element => element.children[0]?.src === "./agent-claude.svg"));
+    assert.ok(childRows.every(element => element.children[0]?.src === "./assets/agent-claude.svg"));
     const childGroup = elements("transcript-activity-toggle")[1];
     const textOnlyGroup = elements("transcript-activity-toggle")[2];
     const childCall = elements("transcript-tool-toggle").find(call => call.textContent.includes("run child"));

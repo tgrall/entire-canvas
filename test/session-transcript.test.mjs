@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import {
     editDiffLines, groupIntoTurns, normalizeMessage, tagWrappedPrompt, toolCallSummary, turnDuration, withSynthesizedLaunches,
-} from "./session-transcript.mjs";
+} from "../session-transcript.mjs";
 
 const message = (id, role, timestamp, extra = {}) => normalizeMessage({ id, role, content: id, timestamp, ...extra });
 

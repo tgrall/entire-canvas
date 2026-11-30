@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { createExplorer } from "./explorer.mjs";
-import { createNavigation, navigationActions } from "./navigation.mjs";
+import { createExplorer } from "../explorer.mjs";
+import { createNavigation, navigationActions } from "../navigation.mjs";
 
 const change = { repository: "widget", number: 37 };
 const trail = { number: 28, title: "Fix login", phase: "in_progress", changes: [change] };

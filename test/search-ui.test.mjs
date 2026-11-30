@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 globalThis.HTMLElement = class {};
 globalThis.customElements = { define() {} };
-const { renderSearch } = await import("./search-ui.mjs");
+const { renderSearch } = await import("../ui/search-ui.mjs");
 
 class Element {
     children = [];

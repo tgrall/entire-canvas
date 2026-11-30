@@ -1,18 +1,18 @@
 import { strict as assert } from "node:assert";
 import { createServer } from "node:http";
 import { createHash, randomBytes } from "node:crypto";
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { shellQuote } from "./brain.mjs";
-import { createNavigation, navigationActions } from "./navigation.mjs";
-import { createSearchQueue } from "./search.mjs";
-import { setupActions, setupCommand } from "./setup-actions.mjs";
+import { shellQuote } from "../brain.mjs";
+import { createNavigation, navigationActions } from "../navigation.mjs";
+import { createSearchQueue } from "../search.mjs";
+import { setupActions, setupCommand } from "../setup-actions.mjs";
 
-const sourceUrl = new URL("./extension.mjs", import.meta.url);
+const sourceUrl = new URL("../extension.mjs", import.meta.url);
 const source = (await readFile(sourceUrl, "utf8")).replace(/^import [^\n]+;\r?\n/gm, "");
 
 async function fixture(t, { cwd = process.cwd(), entryUrl = sourceUrl, cliAvailable = true, beforeOpen = async () => {} } = {}) {
@@ -63,8 +63,36 @@ async function fixture(t, { cwd = process.cwd(), entryUrl = sourceUrl, cliAvaila
 
 test("canvas icon resolves relative to the installed extension", async t => {
     const { canvas } = await fixture(t);
-    assert.equal(canvas.declaration.icon, "entire-tab-icon.png");
+    assert.equal(canvas.declaration.icon, "assets/entire-tab-icon.png");
     assert.ok((await readFile(new URL(canvas.declaration.icon, sourceUrl))).length > 0);
+});
+
+test("canvas serves the packaged UI, its module imports, and image assets under the token path", async t => {
+    const { open } = await fixture(t);
+    const { url } = await open("package", "/project/current");
+    const visited = new Set();
+    async function readResource(resource) {
+        const target = new URL(resource);
+        assert.ok(target.href.startsWith(url), `Resource escaped the canvas: ${target.href}`);
+        if (visited.has(target.href)) return;
+        visited.add(target.href);
+        const response = await fetch(target);
+        assert.equal(response.status, 200, target.href);
+        const type = response.headers.get("content-type");
+        if (!type.startsWith("text/")) return;
+        const body = await response.text();
+        const imports = [...body.matchAll(/\bfrom\s+["'](\.[^"']+)["']/g)].map(match => match[1]);
+        const assets = type.startsWith("text/html")
+            ? [...body.matchAll(/(?:src|href)=["'](\.[^"']+)["']/g)].map(match => match[1]) : [];
+        await Promise.all([...imports, ...assets].map(path => readResource(new URL(path, target))));
+    }
+    await readResource(url);
+    for (const asset of await readdir(new URL("../assets/", import.meta.url))) {
+        if (asset.endsWith(".svg")) await readResource(new URL(`assets/${asset}`, url));
+    }
+    for (const path of ["ui/vendor/markdown-it.mjs", "session-transcript.mjs", "setup-actions.mjs", "shell.mjs"]) {
+        assert.ok(visited.has(new URL(path, url).href), `Missing dependency: ${path}`);
+    }
 });
 
 test("user extension yields to the project copy, including from a worktree subdirectory", async t => {

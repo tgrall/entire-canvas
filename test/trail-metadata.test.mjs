@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { renderTrailMetadata } from "./trail-metadata.mjs";
+import { renderTrailMetadata } from "../ui/trail-metadata.mjs";
 
 class Element {
     children = [];

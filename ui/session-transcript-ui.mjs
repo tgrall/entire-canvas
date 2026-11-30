@@ -5,7 +5,7 @@ import {
     editDiffLines, formatToolInput, formatToolResult, groupIntoTurns, hasDisplayableResult, hasEditDiff, hasToolCallDetail,
     indexSubagents, launchKey, launchResultHandback, nestedSubagents, subagentLaunchArguments, tagWrappedPrompt,
     toolCallFailed, toolCallSummary, toolCategory, turnDuration, withSynthesizedLaunches,
-} from "./session-transcript.mjs";
+} from "../session-transcript.mjs";
 
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const count = (n, term) => `${n} ${term}${n === 1 ? "" : "s"}`;
@@ -95,7 +95,7 @@ function avatar(label, initial, cls, src) {
 function agentAvatar(agent) {
     const id = agentId(agent);
     return avatar(agent || "Agent", agentInitial(agent), `transcript-avatar-agent${id === "kiro" ? " transcript-avatar-full" : ""}`,
-        id ? `./agent-${id}.svg` : null);
+        id ? `./assets/agent-${id}.svg` : null);
 }
 
 function userAvatar(author) {

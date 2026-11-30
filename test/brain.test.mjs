@@ -2,7 +2,7 @@ import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import { brainArgs, readBrainCommand, createBrainViewer, shellQuote } from "./brain.mjs";
+import { brainArgs, readBrainCommand, createBrainViewer, shellQuote } from "../brain.mjs";
 
 test("Brain commands treat text as data and reject unsupported commands and malformed IDs", () => {
     assert.deepEqual(brainArgs("query", "--help"), ["brain", "query", "--json", "--", "--help"]);
