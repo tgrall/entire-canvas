@@ -163,3 +163,21 @@ test("startup follows tab order and refresh preserves a manually selected tab", 
     assert.deepEqual(selected(tabs), ["brain"]);
     assert.deepEqual(rendered, ["search", "brain", "brain"]);
 });
+
+test("Docs links remain available whether or not Entire is enabled", async () => {
+    const expected = [
+        ["Guides", "https://docs.entire.com/guides/"],
+        ["Learning", "https://docs.entire.com/learn/overview"],
+        ["Blog", "https://entire.com/blog"],
+        ["Discord", "https://discord.gg/jZJs3Tue4S"],
+    ];
+    for (const enabled of [true, false]) {
+        const { tabs, elements } = startCanvas({ enabled });
+        await settle();
+        await tabs.find(tab => tab.dataset.tab === "docs").events.click();
+        const list = elements.content.children.find(child => child.className === "docs-list");
+        assert.deepEqual(list.children.map(link => [link.textContent, link.href, link.target, link.rel]),
+            expected.map(([label, url]) => [label, url, "_blank", "noopener noreferrer"]));
+        assert.deepEqual(selected(tabs), ["docs"]);
+    }
+});

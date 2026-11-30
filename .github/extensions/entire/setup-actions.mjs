@@ -95,7 +95,7 @@ export function setupCommand(action, params = {}, { platform, cli = "entire" } =
         case "brain-install": return `${entire} plugin install brain`;
         case "brain-check": return `${entire} plugin list`;
         case "brain-setup": return `${entire} brain setup --no-backfill --no-daemon`;
-        case "brain-connect": return `${entire} brain connect && ${entire} brain status`;
+        case "brain-connect": return `${entire} brain connect`;
         case "brain-background": return `${entire} brain setup --backfill --daemon`;
     }
 }

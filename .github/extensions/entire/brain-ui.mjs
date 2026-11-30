@@ -204,24 +204,35 @@ export function renderBrain(target, { get, overview }) {
             if (!disposed && error.name !== "AbortError") output.replaceChildren(node("p", error.message, "error"));
         } finally { if (!disposed) submit.disabled = false; }
     });
-    // Keeps the install, setup and connect sub-steps reachable once Brain exists; checks only poll while expanded.
-    function setupPanel(data) {
+    function connectPanel(data) {
         const panel = node("details", null, "brain-setup");
-        panel.append(node("summary", "Set up and connect Brain"));
-        const body = node("div");
-        panel.append(body);
-        const show = () => {
-            if (disposed) return;
-            if (panel.open && !stopSetup) stopSetup = renderSetup(body, { overview, get, section: "brain", embedded: true });
-            else if (!panel.open && stopSetup) {
-                stopSetup();
-                stopSetup = undefined;
-                body.replaceChildren();
+        const status = node("p");
+        status.setAttribute("role", "status");
+        const run = button("Run in terminal", async () => {
+            if (run.disabled) return;
+            run.disabled = true;
+            status.className = "";
+            status.textContent = "Opening terminal...";
+            try {
+                await get("setup-terminal", { action: "brain-connect" }, {
+                    method: "POST", headers: { "X-Entire-Canvas-Action": "setup-terminal" },
+                });
+                if (!disposed) status.textContent = "Command sent to the terminal. Finish connecting there.";
+            } catch (error) {
+                if (!disposed) {
+                    status.className = "error";
+                    status.textContent = error.message;
+                }
+            } finally {
+                if (!disposed) run.disabled = false;
             }
-        };
-        panel.addEventListener("toggle", show);
-        panel.open = data.hosted?.state === "disconnected" && !data.hosted?.no_egress;
-        show();
+        });
+        run.disabled = Boolean(data.hosted?.no_egress);
+        panel.open = false;
+        panel.append(node("summary", "Connect Brain to Entire"),
+            node("p", data.hosted?.no_egress ? "Network egress is disabled for this Brain."
+                : "Brain is local only. Connect it to sync with Entire."),
+            node("pre", "entire brain connect", "setup-commands"), run, status);
         return panel;
     }
     async function loadSummary() {
@@ -237,7 +248,10 @@ export function renderBrain(target, { get, overview }) {
                 stopSetup = renderSetup(info, { overview, get, section: "brain", onDone: loadSummary });
             } else {
                 ready(true);
-                info.replaceChildren(summary(data), setupPanel(data));
+                info.replaceChildren(summary(data));
+                if (data.brain?.manifest_state === "current" && data.hosted?.state === "disconnected") {
+                    info.append(connectPanel(data));
+                }
             }
         } catch (error) {
             if (disposed) return;

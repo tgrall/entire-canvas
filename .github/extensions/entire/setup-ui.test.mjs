@@ -55,7 +55,7 @@ test("disabled projects get an ordered runnable checklist, without running setup
     const commands = target.all().filter(element => element.tag === "pre").map(element => element.textContent).join("\n");
     for (const command of ["entire enable", "entire agent add copilot-cli", "entire session current",
         "entire plugin install brain", "entire plugin list", "entire brain setup --no-backfill --no-daemon",
-        "entire brain connect && entire brain status", "entire repo create", "entire repo mirror add", "git push -u origin HEAD"]) {
+        "entire brain connect", "entire repo create", "entire repo mirror add", "git push -u origin HEAD"]) {
         assert.ok(commands.includes(command), command);
     }
     assert.match(target.textContent, /spend agent tokens/);
@@ -395,36 +395,50 @@ test("Brain shows setup for missing data or plugin, but preserves unrelated erro
     }
 });
 
-test("Brain keeps its setup sub-steps available after setup so it can still be connected", async t => {
+test("ready Brain offers only a collapsed connect command when disconnected", async t => {
     const { target, overview } = fixture(t);
     Object.assign(overview, { status: { enabled: true }, hosted: true });
-    for (const hosted of ["disconnected", "connected"]) {
+    for (const hosted of ["disconnected", "connected", "unknown", "no-egress"]) {
         const requests = [];
+        let terminalError = true;
         const stop = renderBrain(target, { overview, get: async (route, params) => {
             requests.push({ route, params });
             if (route === "brain-viewer") return { running: false };
-            if (route === "setup-progress") return progress(overview, { install: true, "brain-install": true, "brain-setup": true });
-            if (route === "setup-terminal") return { opened: true };
-            return { brain: { manifest_state: "current" }, hosted: { state: hosted } };
+            if (route === "setup-terminal") {
+                if (terminalError) throw new Error("Terminal unavailable.");
+                return { opened: true };
+            }
+            return { brain: { manifest_state: "current" }, hosted: {
+                state: hosted === "no-egress" ? "disconnected" : hosted, no_egress: hosted === "no-egress",
+            } };
         } });
         try {
             await settle();
             const panel = target.all().find(element => element.className === "brain-setup");
             assert.ok(target.all().find(element => element.className === "brain-summary"));
             assert.equal(target.all().find(element => element.className === "brain-tools").hidden, false);
-            assert.equal(panel.open, hosted === "disconnected");
-            if (hosted === "connected") {
-                assert.equal(requests.some(request => request.route === "setup-progress"), false);
-                panel.open = true;
-                await panel.events.toggle();
-                await settle();
+            assert.equal(requests.some(request => request.route === "setup-progress"), false);
+            assert.equal(target.all().some(element => element.className === "setup-view"), false);
+            if (hosted === "connected" || hosted === "unknown") {
+                assert.equal(panel, undefined);
+                continue;
             }
-            assert.deepEqual(panel.all().find(element => element.className === "setup-steps setup-substeps").children
-                .map(item => item.all().find(element => element.className === "setup-number").textContent), ["1.1", "1.2", "1.3"]);
-            assert.equal(stage(panel, "Set up Brain on this repository").all().find(element => element.type === "checkbox").checked, true);
-            const connect = runButton(card(panel, "Connect Brain to Entire"));
+            assert.equal(panel.open, false);
+            assert.equal(panel.all().find(element => element.tag === "pre").textContent, "entire brain connect");
+            assert.equal(requests.some(request => request.route === "setup-terminal"), false);
+            const connect = runButton(panel);
+            if (hosted === "no-egress") {
+                assert.equal(connect.disabled, true);
+                assert.match(panel.textContent, /Network egress is disabled/);
+                continue;
+            }
             assert.equal(connect.disabled, false);
             await connect.events.click();
+            assert.match(panel.textContent, /Terminal unavailable/);
+            assert.equal(connect.disabled, false);
+            terminalError = false;
+            await connect.events.click();
+            assert.match(panel.textContent, /Finish connecting there/);
             assert.equal(requests.find(request => request.route === "setup-terminal").params.action, "brain-connect");
         } finally { stop(); }
     }

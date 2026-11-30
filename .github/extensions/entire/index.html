@@ -42,6 +42,9 @@ main { padding: 18px 20px; } .notice { margin: 0 0 14px; padding: 10px; border: 
 .row-main:hover, .row-main:focus-visible { background: transparent; color: inherit; }
 .row strong { display: block; overflow-wrap: anywhere; }
 .row .muted { display: block; margin-top: 3px; }
+.docs-list { display: grid; gap: 8px; max-width: 520px; }
+.docs-link { display: block; padding: 10px 12px; border: 1px solid var(--border-color-default, #d0d7de); border-radius: 6px; color: inherit; text-decoration: none; }
+.docs-link:hover, .docs-link:focus-visible { background: var(--true-color-blue-muted, #ddf4ff); color: var(--text-color-default, #24292f); }
 .entire-external-link { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 5px; color: var(--text-color-muted, #656d76); text-decoration: none; font-size: 13px; line-height: 1; }
 .entire-external-link:hover, .entire-external-link:focus-visible { color: var(--true-color-blue, #0969da); background: var(--true-color-blue-muted, #ddf4ff); }
 .brain-heading { display: flex; align-items: center; gap: 8px; }
@@ -118,6 +121,12 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--font-
         <line x1="3" x2="9" y1="12" y2="12"/>
         <line x1="15" x2="21" y1="12" y2="12"/>
       </svg>Checkpoints
+    </button>
+    <button data-tab="docs" aria-selected="false">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/>
+      </svg>Docs
     </button>
   </nav>
 </header>
@@ -339,6 +348,22 @@ function showSetup(section = "all") {
         onDone: browseTrails,
     });
 }
+function showDocs() {
+    const list = el("div", null, "docs-list");
+    for (const [label, url] of [
+        ["Guides", "https://docs.entire.com/guides/"],
+        ["Learning", "https://docs.entire.com/learn/overview"],
+        ["Blog", "https://entire.com/blog"],
+        ["Discord", "https://discord.gg/jZJs3Tue4S"],
+    ]) {
+        const link = el("a", label, "docs-link");
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        list.append(link);
+    }
+    content.append(el("h2", "Documentation and community"), list);
+}
 function browseTrails() {
     trailSetup = false;
     activeTrail = undefined;
@@ -352,6 +377,10 @@ async function show(next, localSessions = false) {
     activeTrail = undefined;
     hostedSession = undefined;
     content.replaceChildren();
+    if (tab === "docs") {
+        showDocs();
+        return;
+    }
     if (!overview) return content.append(createLoader());
     const current = ++generation;
     if (overview.cliAvailable === false || !overview.status.enabled) {
